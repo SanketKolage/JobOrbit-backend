@@ -80,3 +80,24 @@ test("Live checkout discards sandbox access, rejects overlapping requests and do
   assert.deepEqual(result.map(r=>r.code).sort(),[201,409]);
   assert.equal(calls.mock.callCount(),1);
 });
+
+test("Startup billing audit is read-only and recognizes active events from the merchant API",async t=>{
+  const expected=["subscription.authenticated","subscription.activated","subscription.charged","subscription.pending","subscription.halted","subscription.cancelled","subscription.completed","subscription.paused","subscription.resumed","payment_link.paid","payment_link.expired","payment_link.cancelled"];
+  Object.assign(process.env,{PAYMENT_MODE:"live",RAZORPAY_KEY_ID:"rzp_live_mock",RAZORPAY_KEY_SECRET:"sample-key",RAZORPAY_WEBHOOK_SECRET:"sample-hook",RAZORPAY_PLAN_ID_PREMIUM:"plan_premium",RAZORPAY_PLAN_ID_PRO:"plan_pro",PREMIUM_PLAN_PRICE_PAISE:"14900",PRO_PLAN_PRICE_PAISE:"24900"});
+  const records=[];
+  t.mock.method(console,"log",(...args)=>records.push(args.join(" ")));
+  const hook={url:"https://joborbit-backend-1yz3.onrender.com/api/subscription/webhook",active:true,emails:["private@example.invalid"],secret_exists:true,events:Object.fromEntries(expected.map(e=>[e,true]))};
+  t.mock.method(axios,"create",()=>({get:async path=>{
+    if(path==="webhooks")return {data:{items:[hook]}};
+    if(path==="payment_links")return {data:{payment_links:[]}};
+    const id=path.split("/")[1];
+    return {data:{id,period:"monthly",interval:1,item:{currency:"INR",amount:id==="plan_pro"?24900:14900}}};
+  }}));
+  const audit=require("../services/billingReadiness");
+  await audit();
+  assert.ok(records.some(s=>s.includes("missing none alertEmail present")));
+  hook.events["subscription.charged"]=false;
+  await audit();
+  assert.ok(records.some(s=>s.includes("missing subscription.charged")));
+  assert.doesNotMatch(records.join(" "),/sample-key|sample-hook|private@example/);
+});

@@ -5,6 +5,7 @@ const User = require("../models/User");
 const BillingEvent = require("../models/BillingEvent");
 
 const mode = () => process.env.PAYMENT_MODE || "test";
+const cycles = () => Number(process.env.PRO_BILLING_CYCLES || 120);
 const POLICY_VERSION = "2026-12-23-v2";
 const CONFIG = {
   premium: { name: "Job Orbit Premium", priceEnv: "PREMIUM_PLAN_PRICE_PAISE", planEnv: "RAZORPAY_PLAN_ID_PREMIUM" },
@@ -61,7 +62,7 @@ exports.getPlans = (_req, res) => {
         price: pricePaise / 100, currency: "INR", interval: "month", checkoutAvailable: Boolean(details) && ready() });
     }
   }
-  return res.json({ success: true, policyVersion: POLICY_VERSION, mode: process.env.PAYMENT_MODE || "test", plans });
+  return res.json({ success: true, policyVersion: POLICY_VERSION, maxMonthlyCharges:cycles(), mode: process.env.PAYMENT_MODE || "test", plans });
 };
 
 exports.getSubscription = async (req, res) => {
@@ -90,6 +91,9 @@ exports.createCheckout = async (req, res) => {
 
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (!months && (!Number.isSafeInteger(cycles()) || cycles()<1 || cycles()>120)) {
+      return res.status(503).json({message:"Monthly renewal is unavailable. Choose a prepaid plan."});
+    }
     if (!months) await verifyProviderPlan(plan, config);
     const migrating = mode() === "live" && user.subscription.mode === "test";
     if (!migrating && user.subscription.mode !== mode()) return res.status(409).json({ message:"Billing environment changed." });
@@ -155,7 +159,7 @@ exports.createCheckout = async (req, res) => {
     }
     const { data } = await axios.post("https://api.razorpay.com/v1/subscriptions", {
       plan_id: plan.planId,
-      total_count: Number(process.env.PRO_BILLING_CYCLES || 120),
+      total_count: cycles(),
       quantity: 1,
       customer_notify: true,
       notes: { userId: String(user._id), product: "Job Orbit", plan: planId, policyVersion: POLICY_VERSION },
