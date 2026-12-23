@@ -261,7 +261,7 @@ exports.generateTailoring = async (req, res) => {
 exports.sendEmail = async (req, res) => {
   try {
     const { to } = req.body;
-    if (!to) return res.status(400).json({ success: false, message: "Recipient email required" });
+    if (typeof to !== "string" || !/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(to)) return res.status(400).json({ success: false, message: "Recipient email required" });
 
     const application = await Application.findOne({ _id: req.params.id, userId: req.user.id })
       .populate("resumeId")
@@ -271,6 +271,9 @@ exports.sendEmail = async (req, res) => {
       return res.status(400).json({ success: false, message: "Generate a cover letter first" });
     }
 
+    const file = await Resume.findOne({ _id: application.resumeId?._id, userId: req.user.id }).select("+attachment");
+    if (!file?.attachment) return res.status(422).json({ message: "Upload a new resume before sending an email." });
+    if (application.appliedAt) return res.status(409).json({ message: "This application was already submitted." });
     const emailMeta = await aiService.generateApplicationEmail(
       application.resumeId.parsed,
       application.jobId,
@@ -282,7 +285,7 @@ exports.sendEmail = async (req, res) => {
       subject: emailMeta.subject,
       intro: emailMeta.intro,
       coverLetter: application.coverLetter.content,
-      resumeFilePath: application.resumeId.filePath,
+      attachment: file.attachment, fileName: file.fileName,
       candidateName: application.resumeId.parsed.name,
       candidateEmail: application.resumeId.parsed.email,
     });

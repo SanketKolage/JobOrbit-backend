@@ -19,7 +19,7 @@ async function sendApplicationEmail({
   subject,
   intro,
   coverLetter,
-  resumeFilePath,
+  attachment, fileName,
   candidateName,
   candidateEmail,
 }) {
@@ -48,15 +48,8 @@ async function sendApplicationEmail({
     from: `"${candidateName}" <${process.env.EMAIL_USER}>`,
     to,
     subject,
-    html: htmlBody,
-    attachments: resumeFilePath
-      ? [
-          {
-            filename: path.basename(resumeFilePath),
-            path: resumeFilePath,
-          },
-        ]
-      : [],
+    text: [intro, coverLetter, candidateName, candidateEmail].join("\n\n"),
+    attachments: [{ filename: path.basename(fileName), content: attachment }],
   };
 
   const info = await transporter.sendMail(mailOptions);

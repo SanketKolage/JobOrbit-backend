@@ -1,3 +1,5 @@
+const crypto = require("node:crypto");
+const digest = token => crypto.createHash("sha256").update(token).digest("hex");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
@@ -9,7 +11,7 @@ if (!JWT_SECRET || !JWT_REFRESH_SECRET) throw new Error("JWT_SECRET and JWT_REFR
 function generateToken(user, tokenType = "access") {
   return jwt.sign(
     {
-      sub: user._id,
+      sub: user._id, jti: crypto.randomUUID(),
       email: user.email,
       role: user.role || "user",
       tokenType,
@@ -26,7 +28,7 @@ async function rotateRefreshToken(user, refreshToken) {
     return;
   }
 
-  user.refreshTokenHash = await bcrypt.hash(refreshToken, 10);
+  user.refreshTokenHash = digest(refreshToken);
   user.lastLoginAt = new Date();
   await user.save();
 }
@@ -35,12 +37,12 @@ exports.signup = async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    if (!name || !email || !password) {
+    if (typeof name !== "string" || !name.trim() || typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || typeof password !== "string" || Buffer.byteLength(password)>72) {
       return res.status(400).json({ success: false, message: "Name, email and password are required" });
     }
 
     if (String(password).length < 10 || String(password).length > 128) {
-      return res.status(400).json({ success: false, message: "Password must be between 10 and 128 characters." });
+      return res.status(400).json({ success: false, message: "Use at least 10 characters and at most 72 bytes." });
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
@@ -132,14 +134,16 @@ exports.refreshToken = async (req, res) => {
       return res.status(401).json({ success: false, message: "Invalid refresh token" });
     }
 
-    const valid = await bcrypt.compare(refreshToken, user.refreshTokenHash);
+    const valid = decoded.tokenType === "refresh" && digest(refreshToken) === user.refreshTokenHash;
     if (!valid) {
       return res.status(401).json({ success: false, message: "Invalid refresh token" });
     }
 
     const newAccessToken = generateToken(user, "access");
     const newRefreshToken = generateToken(user, "refresh");
-    await rotateRefreshToken(user, newRefreshToken);
+    const rotated = await User.updateOne({ _id: user._id, refreshTokenHash: user.refreshTokenHash },
+      { $set: { refreshTokenHash: digest(newRefreshToken) } });
+    if (!rotated.modifiedCount) return res.status(401).json({ message: "Session expired." });
 
     return res.json({
       success: true,

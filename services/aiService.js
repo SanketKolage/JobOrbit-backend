@@ -559,10 +559,7 @@ async function batchScoreJobs(resumeParsed, jobs) {
 
   for (const job of jobs) {
     try {
-      const match = await scoreJobMatch(
-        resumeParsed,
-        job
-      );
+      const match = buildJobMatchAnalysis(resumeParsed, job);
 
       results.push({
         jobId: job._id,

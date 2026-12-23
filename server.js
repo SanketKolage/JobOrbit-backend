@@ -1,7 +1,7 @@
 require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
-const path = require("path");
+
 const connectDB = require("./config/db");
 
 const resumeRoutes = require("./routes/resumeRoutes");
@@ -47,7 +47,7 @@ app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 app.use("/api/subscription", subscriptionRoutes);
 
 // ── Static Uploads ────────────────────────────────────────────────────────────
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+app.use("/uploads", (_req, res) => res.sendStatus(404));
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use("/api/auth", authRoutes);

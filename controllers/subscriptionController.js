@@ -44,8 +44,9 @@ async function verifyProviderPlan(details, config) {
   }
 }
 
-function publicPlan(details) {
-  return { id: details.id, name: details.name, price: details.pricePaise / 100, currency: "INR", interval: "month" };
+function ready() {
+  try { return Boolean(razorpayConfig() && process.env.RAZORPAY_WEBHOOK_SECRET); }
+  catch { return false; }
 }
 
 exports.getPlans = (_req, res) => {
@@ -55,10 +56,10 @@ exports.getPlans = (_req, res) => {
     const pricePaise = Number(process.env[CONFIG[id].priceEnv]);
     if (Number.isSafeInteger(pricePaise) && pricePaise > 0) {
       plans.push({ id, name: process.env[`${id.toUpperCase()}_PLAN_NAME`] || CONFIG[id].name,
-        price: pricePaise / 100, currency: "INR", interval: "month", checkoutAvailable: Boolean(details) });
+        price: pricePaise / 100, currency: "INR", interval: "month", checkoutAvailable: Boolean(details) && ready() });
     }
   }
-  return res.json({ success: true, policyVersion: POLICY_VERSION, plans });
+  return res.json({ success: true, policyVersion: POLICY_VERSION, mode: process.env.PAYMENT_MODE || "test", plans });
 };
 
 exports.getSubscription = async (req, res) => {
@@ -71,36 +72,42 @@ exports.createCheckout = async (req, res) => {
   let claimAt;
   try {
     const planId = req.body?.plan;
-    if (!CONFIG[planId]) return res.status(422).json({ success: false, message: "Choose a valid monthly plan." });
+    if (typeof planId !== "string" || !Object.hasOwn(CONFIG, planId)) return res.status(422).json({ success: false, message: "Choose a valid monthly plan." });
     if (req.body?.acceptedTerms !== true || req.body?.policyVersion !== POLICY_VERSION) {
       return res.status(422).json({ success: false, message: "Accept the current monthly renewal terms first." });
     }
     const config = razorpayConfig();
     const plan = planDetails(planId);
-    if (!plan) return res.status(503).json({ success: false, message: "This monthly plan is not configured yet." });
+    if (!plan || !ready()) return res.status(503).json({ success: false, message: "This monthly plan is not configured yet." });
 
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    await verifyProviderPlan(plan, config);
     const paidThrough = user.subscription?.paidThrough;
     if (paidThrough && paidThrough > new Date()) {
       return res.status(409).json({ success: false, message: "Your current paid subscription period has not ended." });
     }
-    if (["created", "authenticated"].includes(user.subscription?.status) && user.subscription?.providerSubscriptionId) {
-      if (user.subscription.plan !== planId) return res.status(409).json({ success: false, message: "A subscription checkout is already pending." });
+    if (user.subscription?.status === "created" && user.subscription?.providerSubscriptionId) {
+      if (user.subscription.plan !== planId || user.subscription.policyVersion !== POLICY_VERSION) return res.status(409).json({ success: false, message: "A subscription checkout is already pending." });
+      const { data: pending } = await axios.get("https://api.razorpay.com/v1/subscriptions/" + encodeURIComponent(user.subscription.providerSubscriptionId),
+        { auth: { username: config.keyId, password: config.keySecret }, timeout: 8000 });
+      if (pending.status !== "created" || pending.plan_id !== plan.planId) return res.status(409).json({ message: "Refresh your subscription status before retrying." });
       return res.status(200).json({ success: true, keyId: config.keyId, subscriptionId: user.subscription.providerSubscriptionId, name: user.name, email: user.email });
     }
     if (user.subscription?.checkoutStartedAt && Date.now() - new Date(user.subscription.checkoutStartedAt).getTime() < 60000) {
       return res.status(409).json({ success: false, message: "Subscription setup is already in progress. Refresh billing status shortly." });
     }
 
-    await verifyProviderPlan(plan, config);
     claimAt = new Date();
     const claimFilter = {
       _id: user._id,
-      "subscription.status": { $in: ["inactive", "cancelled", "completed", "halted", "active"] },
+      "subscription.status": { $in: [null, "inactive", "cancelled", "completed", "expired"] },
       "subscription.checkoutStartedAt": user.subscription?.checkoutStartedAt || null,
     };
-    if (user.subscription?.status === "active") claimFilter["subscription.paidThrough"] = { $lte: new Date() };
+    if (user.subscription?.status === "created" && !user.subscription.providerSubscriptionId && user.subscription.checkoutStartedAt) {
+      claimFilter["subscription.status"] = "created";
+      claimFilter["subscription.providerSubscriptionId"] = null;
+    }
     const claim = await User.findOneAndUpdate(
       claimFilter,
       { $set: {
@@ -166,17 +173,17 @@ exports.cancelSubscription = async (req, res) => {
     if (["cancelled", "completed"].includes(user.subscription.status) || user.subscription.cancelAtPeriodEnd) {
       return res.json({ success: true, message: "Future renewal is already stopped. Your paid access remains through its recorded expiry." });
     }
-    const cancelAtCycleEnd = req.body?.cancelAtCycleEnd !== false;
+    const cancelAtCycleEnd = Boolean(user.subscription.paidThrough > new Date() && user.subscription.status === "active");
     await axios.post(`https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(id)}/cancel`, {
       cancel_at_cycle_end: cancelAtCycleEnd,
     }, { auth: { username: config.keyId, password: config.keySecret }, timeout: 15000 });
     const patch = {
       "subscription.cancelAtPeriodEnd": cancelAtCycleEnd,
       "subscription.updatedAt": new Date(),
-      ...(!cancelAtCycleEnd ? { "subscription.status": "cancelled", "subscription.paidThrough": new Date(), "subscription.currentPeriodEnd": new Date() } : {}),
+      ...(!cancelAtCycleEnd ? { "subscription.status": "cancelled" } : {}),
     };
     await User.updateOne({ _id: user._id, "subscription.providerSubscriptionId": id }, { $set: patch });
-    return res.json({ success: true, message: cancelAtCycleEnd ? "Renewal cancellation requested. Access remains active until the paid period ends." : "Subscription cancelled. Access ends immediately." });
+    return res.json({ success: true, message: cancelAtCycleEnd ? "Renewal cancellation requested. Access remains active until the paid period ends." : "Subscription cancelled. Any paid access continues until expiry." });
   } catch (error) {
     return res.status(error.status || error.response?.status || 502).json({ success: false, message: error.status ? error.message : "Could not cancel subscription." });
   }
@@ -202,16 +209,16 @@ exports.webhook = async (req, res) => {
       "subscription.activated": "active", "subscription.charged": "active",
       "subscription.authenticated": "authenticated", "subscription.pending": "pending",
       "subscription.halted": "halted", "subscription.cancelled": "cancelled", "subscription.completed": "completed",
-      "subscription.paused": "paused", "subscription.resumed": "active",
+      "subscription.expired": "expired", "subscription.paused": "paused", "subscription.resumed": "active",
     };
-    const status = statusMap[event.event];
+    const status = Object.hasOwn(statusMap, event.event) && statusMap[event.event];
     if (!status || !SUB_ID.test(subscriptionId || "")) return res.json({ received: true, ignored: true });
     const user = await User.findOne({ "subscription.providerSubscriptionId": subscriptionId });
     if (!user) return res.json({ received: true, ignored: true });
 
     const config = razorpayConfig();
     const plan = planDetails(user.subscription.plan);
-    if (!plan) return res.status(503).json({ success: false, message: "Subscription plan configuration is missing." });
+    if (!plan || !ready()) return res.status(503).json({ success: false, message: "Subscription plan configuration is missing." });
     const { data: liveSubscription } = await axios.get(`https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, {
       auth: { username: config.keyId, password: config.keySecret }, timeout: 12000,
     });
@@ -226,11 +233,12 @@ exports.webhook = async (req, res) => {
       const { data: verifiedPayment } = await axios.get(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentIdFromEvent)}`, {
         auth: { username: config.keyId, password: config.keySecret }, timeout: 12000,
       });
-      if (verifiedPayment?.id !== paymentIdFromEvent || verifiedPayment?.subscription_id !== subscriptionId
+      if (verifiedPayment?.id !== paymentIdFromEvent || (verifiedPayment.subscription_id && verifiedPayment.subscription_id !== subscriptionId)
+          || entity?.id !== subscriptionId || entity.plan_id !== plan.planId || verifiedPayment.amount_refunded > 0
           || verifiedPayment?.status !== "captured" || verifiedPayment?.amount !== plan.pricePaise || verifiedPayment?.currency !== "INR") {
         return res.status(409).json({ success: false, message: "Captured charge does not match the configured subscription." });
       }
-      const cycleEnd = Number(entity?.current_end || liveSubscription.current_end);
+      const cycleEnd = Number(entity?.current_end);
       if (!Number.isSafeInteger(cycleEnd) || cycleEnd <= 0 || cycleEnd > Math.floor(Date.now() / 1000) + 62 * 86400) {
         return res.status(400).json({ success: false, message: "Invalid subscription cycle end." });
       }
@@ -238,15 +246,16 @@ exports.webhook = async (req, res) => {
       if (!paidThrough || incomingEnd > paidThrough) paidThrough = incomingEnd;
       paymentId = paymentIdFromEvent;
     }
-    await User.updateOne({ _id: user._id, "subscription.providerSubscriptionId": subscriptionId }, { $set: {
-      "subscription.status": status,
-      "subscription.plan": user.subscription.plan,
-      "subscription.paidThrough": paidThrough,
-      "subscription.currentPeriodEnd": paidThrough,
-      "subscription.lastPaymentId": paymentId,
-      "subscription.cancelAtPeriodEnd": status === "cancelled" ? false : user.subscription.cancelAtPeriodEnd,
-      "subscription.updatedAt": new Date(),
-    } });
+    const currentStatus = liveSubscription.status;
+    if (!User.schema.path("subscription.status").enumValues.includes(currentStatus)) {
+      return res.status(503).json({ message: "Unknown subscription status." });
+    }
+    const update = { $set: { "subscription.status": currentStatus, "subscription.updatedAt": new Date() } };
+    if (event.event === "subscription.charged") {
+      update.$max = { "subscription.paidThrough": paidThrough, "subscription.currentPeriodEnd": paidThrough };
+      update.$set["subscription.lastPaymentId"] = paymentId;
+    }
+    await User.updateOne({ _id: user._id, "subscription.providerSubscriptionId": subscriptionId }, update);
     await BillingEvent.create({ eventId, eventType: event.event, subscriptionId, paymentId });
     return res.json({ received: true });
   } catch (error) {

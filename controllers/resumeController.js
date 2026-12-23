@@ -40,7 +40,7 @@ exports.uploadResume = async (req, res) => {
     const resume = new Resume({
       userId: req.user.id,
       fileName: req.file.originalname,
-      filePath: req.file.path,
+      attachment: fs.readFileSync(req.file.path),
       status: "parsing",
     });
     await resume.save();
@@ -49,7 +49,8 @@ exports.uploadResume = async (req, res) => {
     let rawText;
     try {
       rawText = await extractText(req.file.path, req.file.mimetype);
-      resume.rawText = rawText;
+      resume.rawText = rawText.slice(0, 100000);
+      rawText = resume.rawText;
     } catch (err) {
       resume.status = "error";
       resume.parseError = "Could not extract text: " + err.message;
@@ -147,11 +148,13 @@ exports.uploadResume = async (req, res) => {
     res.status(201).json({
       success: true,
       message: "Resume uploaded and parsed successfully",
-      resume,
+      resume: await Resume.findById(resume._id).select("-rawText"),
     });
   } catch (error) {
-    console.error("Upload error:", error);
-    res.status(500).json({ success: false, message: error.message });
+    console.error("Upload error:", error.name);
+    res.status(500).json({ success: false, message: "Unable to save this resume." });
+  } finally {
+    if (req.file?.path) await fs.promises.unlink(req.file.path).catch(() => {});
   }
 };
 
@@ -182,7 +185,7 @@ exports.deleteResume = async (req, res) => {
     const resume = await Resume.findOne({ _id: req.params.id, userId: req.user.id });
     if (!resume) return res.status(404).json({ success: false, message: "Resume not found" });
 
-    if (fs.existsSync(resume.filePath)) {
+    if (resume.filePath && fs.existsSync(resume.filePath)) {
       fs.unlinkSync(resume.filePath);
     }
 

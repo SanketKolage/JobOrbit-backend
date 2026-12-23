@@ -1,3 +1,9 @@
+const Application = require("../models/Application");
+async function annotate(jobs, userId) {
+  const ids = await Application.distinct("jobId", { userId, jobId: { $in: jobs.map(job => job._id) } });
+  const tracked = new Set(ids.map(String));
+  return jobs.map(job => ({ ...job.toObject(), isTracked: tracked.has(String(job._id)) }));
+}
 const Job = require("../models/Job");
 const Resume = require("../models/Resume");
 const jobSearchService = require("../services/jobSearchService");
@@ -75,13 +81,13 @@ exports.searchJobs = async (req, res) => {
         userId,
       }).sort({ "aiMatch.score": -1 });
 
-      return res.json({ success: true, jobs: scoredJobs, total: scoredJobs.length });
+      return res.json({ success: true, jobs: await annotate(scoredJobs, userId), total: scoredJobs.length });
     }
 
-    res.json({ success: true, jobs: savedJobs, total: savedJobs.length });
+    res.json({ success: true, jobs: await annotate(savedJobs, userId), total: savedJobs.length });
   } catch (error) {
-    console.error("Search error:", error);
-    res.status(500).json({ success: false, message: error.message });
+    console.error("Search failed", error.code || error.name);
+    res.status(503).json({ success: false, message: "Job search is temporarily unavailable. Your saved jobs are still available." });
   }
 };
 
@@ -141,7 +147,7 @@ exports.getJobs = async (req, res) => {
       .skip((page - 1) * limit)
       .limit(parseInt(limit));
 
-    res.json({ success: true, jobs, total, page: parseInt(page) });
+    res.json({ success: true, jobs: await annotate(jobs, req.user.id), total, page: parseInt(page) });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

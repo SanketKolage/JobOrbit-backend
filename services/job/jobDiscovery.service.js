@@ -9,7 +9,8 @@ async function searchJSearch({ query, location, jobType, isRemote, page = 1, num
   }
 
   const params = {
-    query: query || "software developer",
+    query: [query || "software developer", location].filter(Boolean).join(" in "),
+    country: process.env.JOB_COUNTRY || "in",
     page: String(page),
     num_pages: String(numPages),
     date_posted: "month",
@@ -21,7 +22,7 @@ async function searchJSearch({ query, location, jobType, isRemote, page = 1, num
 
   let lastError = null;
 
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       const response = await axios.get(`https://${RAPIDAPI_HOST}/search`, {
         params,
@@ -29,7 +30,7 @@ async function searchJSearch({ query, location, jobType, isRemote, page = 1, num
           "x-rapidapi-host": RAPIDAPI_HOST,
           "x-rapidapi-key": RAPIDAPI_KEY,
         },
-        timeout: 15000,
+        timeout: 7000,
       });
 
       const jobs = Array.isArray(response.data?.data) ? response.data.data : [];
@@ -68,12 +69,12 @@ async function searchJSearch({ query, location, jobType, isRemote, page = 1, num
 
       console.warn(`[JSearch] attempt ${attempt}/3 failed: ${error?.message || "unknown error"}`);
 
-      if (!transientError || attempt === 3) {
+      if (!transientError || attempt === 2) {
         if (error?.response?.status === 401 || error?.response?.status === 403) {
           throw new Error("RapidAPI key is invalid or blocked. Check RAPIDAPI_KEY.");
         }
 
-        return [];
+        throw new Error("Job search is temporarily unavailable. Please retry shortly.");
       }
 
       await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
@@ -87,8 +88,8 @@ async function searchJSearch({ query, location, jobType, isRemote, page = 1, num
   return [];
 }
 
-async function discoverJobs({ query, location, jobType, isRemote, page = 1 }) {
-  return searchJSearch({ query, location, jobType, isRemote, page });
+async function discoverJobs({ query, location, jobType, isRemote, page = 1, numPages = 1 }) {
+  return searchJSearch({ query, location, jobType, isRemote, page, numPages });
 }
 
 module.exports = { discoverJobs, searchJSearch };

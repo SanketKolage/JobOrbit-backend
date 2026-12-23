@@ -11,7 +11,7 @@ const {
 } = require("../controllers/jobController");
 
 router.use(authMiddleware);
-router.post("/search", searchJobs);
+router.post("/search", require("../middleware/rateLimit")({ limit: 12, windowMs: 900000 }), searchJobs);
 router.get("/", getJobs);
 router.get("/:id", getJob);
 router.post("/:id/score", scoreJob);

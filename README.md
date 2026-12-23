@@ -13,18 +13,18 @@ The health endpoint is `GET /api/health`; it returns HTTP 503 until MongoDB is c
 
 ## Job discovery and applications
 
-Manual search uses the JSearch RapidAPI adapter and needs `RAPIDAPI_KEY`. Scheduled discovery runs every six hours for Pro users who enable alerts in their profile. Set `ENABLE_JOB_SCHEDULER=true` on a long-running backend process; the scheduler uses MongoDB atomic claims so replicas avoid processing the same profile in parallel. Use one scheduler-capable service for predictable API-provider usage.
+Manual search uses the JSearch RapidAPI adapter and needs `RAPIDAPI_KEY`. Scheduled discovery checks profiles due after six hours while the server is awake for Premium and Pro users who enable alerts in their profile. Set `ENABLE_JOB_SCHEDULER=true` on a long-running backend process; the scheduler uses MongoDB atomic claims so replicas avoid processing the same profile in parallel. Use one scheduler-capable service for predictable API-provider usage.
 
 Job Orbit prepares and tracks applications. It does not claim that it submitted an employer application. Users open the employer's application page and submit or confirm there. CAPTCHA, OTP, account login, and employer-specific application steps are not bypassed.
 
 ## Billing setup
 
-Create a monthly recurring plan in Razorpay, then configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_PLAN_ID_MONTHLY`, and `RAZORPAY_WEBHOOK_SECRET`. Set `PRO_PLAN_PRICE_PAISE` to the exact advertised price in paise. Configure a webhook at `/api/subscription/webhook` and subscribe to `subscription.activated`, `subscription.charged`, `subscription.authenticated`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`, and `subscription.completed`.
+Create monthly Premium (INR 149) and Pro (INR 249) plans in Razorpay, then configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_PLAN_ID_PREMIUM` and `RAZORPAY_PLAN_ID_PRO`, and `RAZORPAY_WEBHOOK_SECRET`. Set `PRO_PLAN_PRICE_PAISE` to the exact advertised price in paise. Configure a webhook at `/api/subscription/webhook` and subscribe to `subscription.activated`, `subscription.charged`, `subscription.authenticated`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`, and `subscription.completed`.
 
-Use Razorpay Test credentials until the checkout and webhook flow has been verified. The backend grants Pro only after a valid signed activation/charge webhook. Do not put credentials in Git or frontend variables. Use HTTPS and the production client origin when deploying.
+Use Razorpay Test credentials until the checkout and webhook flow has been verified. The backend grants paid access only after a signed subscription.charged webhook and payment verification. Do not put credentials in Git or frontend variables. Use HTTPS and the production client origin when deploying.
 
 ## Deployment requirements
 
-Production startup fails when MongoDB URI, both JWT secrets, or `CLIENT_URL` are missing. Use a persistent MongoDB service, HTTPS, an object store for uploaded resumes, a mail provider, monitoring, backups, and a deployment with a continuously running Node process. The current upload implementation stores files on local disk, so configure persistent/object storage before operating multiple instances.
+Production startup fails when MongoDB URI, both JWT secrets, or `CLIENT_URL` are missing. Use a persistent MongoDB service, HTTPS, an object store for uploaded resumes, a mail provider, monitoring, backups, and a deployment with a continuously running Node process. New uploads are stored as private MongoDB attachments. Monitor storage usage.
 
 Before rollout to a database that already contains application records, deduplicate rows by `(userId, resumeId, jobId)` before MongoDB builds the new unique index. Keep the newest record and reconcile statuses/notes into it; do not run a deletion migration without reviewing its dry-run output first.

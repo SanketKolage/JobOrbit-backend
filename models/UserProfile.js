@@ -85,6 +85,7 @@ const UserProfileSchema = new mongoose.Schema(
     portfolioUrl: { type: String, default: "" },
     githubUrl: { type: String, default: "" },
     linkedInUrl: { type: String, default: "" },
+    prepareMatches: { type: Boolean, default: false },
     jobAlertsEnabled: { type: Boolean, default: false },
     lastJobAlertAt: { type: Date, default: null },
   },

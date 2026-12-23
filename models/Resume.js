@@ -8,7 +8,8 @@ const ResumeSchema = new mongoose.Schema(
       required: true,
     },
     fileName: { type: String, required: true },
-    filePath: { type: String, required: true },
+    filePath: String,
+    attachment: { type: Buffer, select: false },
     rawText: { type: String },
 
     // AI-parsed structured data

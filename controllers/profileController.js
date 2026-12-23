@@ -38,7 +38,7 @@ function defaultProfile() {
     portfolioUrl: "",
     githubUrl: "",
     linkedInUrl: "",
-    jobAlertsEnabled: false,
+    jobAlertsEnabled: false, prepareMatches: false,
   };
 }
 
@@ -97,13 +97,17 @@ exports.updateProfile = async (req, res) => {
     const existing = await ensureProfile(req.user.id);
     if (req.body.jobAlertsEnabled === true) {
       const user = await User.findById(req.user.id).select("subscription");
-      if (!["premium", "pro"].includes(user?.subscription?.plan) || user.subscription.status !== "active" || !user.subscription.paidThrough || user.subscription.paidThrough <= new Date()) {
+      if (req.body.prepareMatches === true && user?.subscription?.plan !== "pro") return res.status(402).json({message: "Automatic preparation requires Pro."});
+      if (!["premium", "pro"].includes(user?.subscription?.plan) || !user.subscription.paidThrough || user.subscription.paidThrough <= new Date()) {
         return res.status(402).json({ success: false, code: "PREMIUM_REQUIRED", message: "Scheduled job alerts require an active paid Job Orbit subscription." });
       }
     }
     const payload = {
       ...existing.toObject(),
-      ...req.body,
+      ...Object.fromEntries(Object.entries(req.body).filter(([key]) =>
+        Object.hasOwn(defaultProfile(), key) && !key.includes("."))),
+      prepareMatches: req.body.prepareMatches === true && req.body.jobAlertsEnabled === true,
+      jobAlertsEnabled: req.body.jobAlertsEnabled === true,
       userId: req.user.id,
       preferredLocations: cleanStringArray(req.body.preferredLocations),
       skills: cleanStringArray(req.body.skills),
@@ -118,7 +122,10 @@ exports.updateProfile = async (req, res) => {
       },
     };
 
-    const profile = await UserProfile.findByIdAndUpdate(existing._id, payload, {
+    delete payload._id;
+    delete payload.__v;
+    delete payload.lastJobAlertAt;
+    const profile = await UserProfile.findByIdAndUpdate(existing._id, { $set: payload }, {
       new: true,
       runValidators: true,
     });
