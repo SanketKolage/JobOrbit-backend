@@ -94,6 +94,7 @@ if (require.main === module) {
     if (process.env.ENABLE_JOB_SCHEDULER === "true") require("./services/job/jobAlertScheduler.service").start();
     console.log("Job alert scheduler", process.env.ENABLE_JOB_SCHEDULER === "true" && process.env.RAPIDAPI_KEY ? "enabled" : "disabled");
     subscriptionController.startReconciliation();
+    require("./services/billingReadiness")().catch(()=>console.warn("OrbitBilling check unavailable"));
     require("./services/checkMail")().catch(() => console.warn("Mail test unavailable"));
     const shutdown = () => server.close(() => process.exit(0));
     process.on("SIGTERM", shutdown);
