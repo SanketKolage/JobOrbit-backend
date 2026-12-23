@@ -1,11 +1,12 @@
 const express = require("express");
 const auth = require("../middleware/auth");
 const controller = require("../controllers/subscriptionController");
+const rateLimit = require("../middleware/rateLimit");
 const router = express.Router();
 router.get("/plans", controller.getPlans);
 router.use(auth);
 router.get("/me", controller.getSubscription);
-router.post("/checkout", controller.createCheckout);
-router.post("/verify", controller.verifyCheckout);
-router.post("/cancel", controller.cancelSubscription);
+router.post("/checkout", rateLimit({ limit: 5, windowMs: 15 * 60 * 1000 }), controller.createCheckout);
+router.post("/verify", rateLimit({ limit: 20, windowMs: 15 * 60 * 1000 }), controller.verifyCheckout);
+router.post("/cancel", rateLimit({ limit: 5, windowMs: 60 * 60 * 1000 }), controller.cancelSubscription);
 module.exports = router;

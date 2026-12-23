@@ -21,7 +21,7 @@ async function runJobAlerts() {
           { $set: { lastJobAlertAt: new Date() } }, { new: true }
         );
         if (!profile) continue;
-        const user = await User.findOne({ _id: profile.userId, "subscription.plan": "pro", "subscription.status": "active", $or: [{ "subscription.currentPeriodEnd": null }, { "subscription.currentPeriodEnd": { $gt: new Date() } }] }).select("_id");
+        const user = await User.findOne({ _id: profile.userId, "subscription.plan": { $in: ["premium", "pro"] }, "subscription.status": "active", "subscription.paidThrough": { $gt: new Date() } }).select("_id");
         if (!user) {
           profile.jobAlertsEnabled = false;
           await profile.save();

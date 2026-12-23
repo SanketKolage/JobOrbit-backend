@@ -97,8 +97,8 @@ exports.updateProfile = async (req, res) => {
     const existing = await ensureProfile(req.user.id);
     if (req.body.jobAlertsEnabled === true) {
       const user = await User.findById(req.user.id).select("subscription");
-      if (user?.subscription?.plan !== "pro" || user.subscription.status !== "active") {
-        return res.status(402).json({ success: false, code: "PRO_REQUIRED", message: "Scheduled job alerts require an active Job Orbit Pro subscription." });
+      if (!["premium", "pro"].includes(user?.subscription?.plan) || user.subscription.status !== "active" || !user.subscription.paidThrough || user.subscription.paidThrough <= new Date()) {
+        return res.status(402).json({ success: false, code: "PREMIUM_REQUIRED", message: "Scheduled job alerts require an active paid Job Orbit subscription." });
       }
     }
     const payload = {
