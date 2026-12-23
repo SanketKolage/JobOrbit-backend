@@ -16,15 +16,8 @@ module.exports = async () => {
       if (p.item?.amount !== (plan==='premium'?14900:24900) || p.period!=='monthly'||p.interval!==1||p.item.currency!=='INR') continue;
       step='checkout';
       const email='orbitqa-7abb89f46d77-'+plan+'@example.invalid';
-      const user = await User.findOneAndUpdate({email,name:'Job Orbit QA'},{$setOnInsert:{email,name:'Job Orbit QA',password:crypto.randomBytes(48).toString('hex')}},{new:true,upsert:true});
-      let sub=user.subscription.providerSubscriptionId;
-      if (!sub) {
-        const res={status(n){this.code=n;return this},json(data){return data}};
-        const body={plan,acceptedTerms:true,policyVersion:billing.POLICY_VERSION};
-        const result=await billing.createCheckout({user:{id:user.id},body},res);
-        console.log('OrbitQA',plan,'checkout',res.code);
-        sub=result.subscriptionId;
-      }
+      const user = await User.findOne({email,name:'Job Orbit QA'});
+      const sub=user?.subscription.providerSubscriptionId;
       if(!sub) continue;
       step='subscription';
       const {data:s}=await axios.get('https://api.razorpay.com/v1/subscriptions/'+encodeURIComponent(sub),opts);
@@ -37,7 +30,38 @@ module.exports = async () => {
         console.log('OrbitQA',plan,'state',current.subscription.status,'entitled',current.subscription.paidThrough>new Date(),events.join(','));
       };
       await report();
-      for (const t of [60,150,300,480,720,1000]) setTimeout(()=>report().catch(()=>{}),t*1000).unref();
+      if (s.status!=='active'||s.paid_count!==1||!(user.subscription.paidThrough>new Date())) continue;
+      const req={user:{id:user.id},body:{}};
+      const res={status(n){this.code=n;return this},json(data){return data}};
+      const check=()=>require('./middleware/requirePro')(req,res,err=>err?'error':'allowed');
+      console.log('OrbitQA',plan,'Pro tools', (await check())==='allowed','paid until',user.subscription.paidThrough.toISOString());
+      step='cancel';
+      const result=await billing.cancelSubscription(req,res);
+      const saved=await User.findById(user.id);
+      console.log('OrbitQA',plan,'cancel accepted',result.success,'cycle end',saved.subscription.cancelAtPeriodEnd,'kept access',+saved.subscription.paidThrough===+user.subscription.paidThrough,'Pro after cancel',(await check())==='allowed');
     } catch (e) { console.warn('OrbitQA',plan,step,e.response?.status,e.response?.data?.error?.code,e.name); }
+  }
+
+  const key=crypto.randomUUID();
+  const account={name:'Job Orbit QA',email:'joborbit-'+key+'@example.invalid',password:crypto.randomUUID()};
+  const api=axios.create({baseURL:'http://127.0.0.1:'+(process.env.PORT||5000)+'/api',timeout:30000,proxy:false});
+  let uid;
+  try {
+    const created=await api.post('/auth/signup',account);
+    uid=created.data.user.id;
+    const login=await api.post('/auth/login',account);
+    api.defaults.headers.common.Authorization='Bearer '+login.data.token;
+    const profile=await api.get('/profile');
+    console.log('OrbitQA signup login profile',created.status,login.status,profile.status);
+    const jobs=await api.post('/jobs/search',{query:'software developer',location:'Pune',page:1});
+    console.log('OrbitQA JSearch',jobs.status,jobs.data.jobs.length,'jobs',jobs.data.jobs.filter(j=>j.applyUrl?.startsWith('https://')).length,'links');
+    await api.post('/auth/logout');
+  } catch(err){console.log('OrbitQA app check error',err.config?.url,err.response?.status,err.code)}
+  finally {
+    if(uid && await User.exists({_id:uid,email:account.email})){
+      await require('./models/Job').deleteMany({userId:uid});
+      await require('./models/UserProfile').deleteMany({userId:uid});
+      await User.deleteOne({_id:uid,email:account.email});
+    }
   }
 };

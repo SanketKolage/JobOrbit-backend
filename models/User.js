@@ -15,6 +15,7 @@ const UserSchema = new mongoose.Schema(
     subscription: {
       plan: { type: String, enum: ["free", "premium", "pro"], default: "free" },
       status: { type: String, enum: ["inactive", "created", "authenticated", "active", "pending", "paused", "halted", "expired", "cancelled", "completed"], default: "inactive" },
+      mode: { type: String, enum: ["test", "live"], default: "test" },
       provider: { type: String, enum: ["razorpay", null], default: null },
       providerSubscriptionId: { type: String, default: null },
       currentPeriodEnd: { type: Date, default: null },

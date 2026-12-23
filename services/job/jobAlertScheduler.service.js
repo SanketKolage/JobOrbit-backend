@@ -23,7 +23,7 @@ async function runJobAlerts() {
           { $set: { lastJobAlertAt: new Date() } }, { new: true }
         );
         if (!profile) continue;
-        const user = await User.findOne({ _id: profile.userId, "subscription.plan": { $in: ["premium", "pro"] }, "subscription.paidThrough": { $gt: new Date() } }).select("_id subscription.plan");
+        const user = await User.findOne({ _id: profile.userId, "subscription.mode": process.env.PAYMENT_MODE || "test", "subscription.plan": { $in: ["premium", "pro"] }, "subscription.paidThrough": { $gt: new Date() } }).select("_id subscription.plan");
         if (!user) {
           // Skip expired accounts without deleting their preferences.
           continue;

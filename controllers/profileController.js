@@ -98,7 +98,7 @@ exports.updateProfile = async (req, res) => {
     if (req.body.jobAlertsEnabled === true) {
       const user = await User.findById(req.user.id).select("subscription");
       if (req.body.prepareMatches === true && user?.subscription?.plan !== "pro") return res.status(402).json({message: "Automatic preparation requires Pro."});
-      if (!["premium", "pro"].includes(user?.subscription?.plan) || !user.subscription.paidThrough || user.subscription.paidThrough <= new Date()) {
+      if (user?.subscription?.mode !== (process.env.PAYMENT_MODE || "test") || !["premium", "pro"].includes(user?.subscription?.plan) || !user.subscription.paidThrough || user.subscription.paidThrough <= new Date()) {
         return res.status(402).json({ success: false, code: "PREMIUM_REQUIRED", message: "Scheduled job alerts require an active paid Job Orbit subscription." });
       }
     }
