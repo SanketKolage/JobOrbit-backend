@@ -1,10 +1,11 @@
+const prepaid = require("../services/prepaid");
 const crypto = require("crypto");
 const axios = require("axios");
 const User = require("../models/User");
 const BillingEvent = require("../models/BillingEvent");
 
 const mode = () => process.env.PAYMENT_MODE || "test";
-const POLICY_VERSION = "2026-12-23-v1";
+const POLICY_VERSION = "2026-12-23-v2";
 const CONFIG = {
   premium: { name: "Job Orbit Premium", priceEnv: "PREMIUM_PLAN_PRICE_PAISE", planEnv: "RAZORPAY_PLAN_ID_PREMIUM" },
   pro: { name: "Job Orbit Pro", priceEnv: "PRO_PLAN_PRICE_PAISE", planEnv: "RAZORPAY_PLAN_ID_PRO" },
@@ -64,7 +65,11 @@ exports.getPlans = (_req, res) => {
 };
 
 exports.getSubscription = async (req, res) => {
-  const user = await User.findById(req.user.id).select("subscription");
+  let user = await User.findById(req.user.id).select("subscription");
+  if (user?.subscription.linkId && user.subscription.status === "created" && user.subscription.mode === mode()) {
+    try { user = await prepaid.sync(user,razorpayConfig()); }
+    catch { return res.status(503).json({message:"Payment confirmation is delayed. Refresh status before paying again."}); }
+  }
   if (!user) return res.status(404).json({ success: false, message: "User not found" });
   return res.json({ success: true, subscription: user.subscription.mode === mode() ? user.subscription : {plan:"free",status:"inactive"} });
 };
@@ -73,9 +78,11 @@ exports.createCheckout = async (req, res) => {
   let claimAt;
   try {
     const planId = req.body?.plan;
+    const months = req.body?.months;
+    if (![0,1,2].includes(months)) return res.status(422).json({message:"Choose a billing duration."});
     if (typeof planId !== "string" || !Object.hasOwn(CONFIG, planId)) return res.status(422).json({ success: false, message: "Choose a valid monthly plan." });
     if (req.body?.acceptedTerms !== true || req.body?.policyVersion !== POLICY_VERSION) {
-      return res.status(422).json({ success: false, message: "Accept the current monthly renewal terms first." });
+      return res.status(422).json({ success: false, message: "Accept the selected billing terms first." });
     }
     const config = razorpayConfig();
     const plan = planDetails(planId);
@@ -83,14 +90,22 @@ exports.createCheckout = async (req, res) => {
 
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found" });
-    await verifyProviderPlan(plan, config);
+    if (!months) await verifyProviderPlan(plan, config);
     const migrating = mode() === "live" && user.subscription.mode === "test";
     if (!migrating && user.subscription.mode !== mode()) return res.status(409).json({ message:"Billing environment changed." });
     const paidThrough = migrating ? null : user.subscription?.paidThrough;
     if (paidThrough && paidThrough > new Date()) {
       return res.status(409).json({ success: false, message: "Your current paid subscription period has not ended." });
     }
+    if (!migrating && user.subscription.status === "created" && user.subscription.linkId) {
+      if (user.subscription.plan !== planId || months !== user.subscription.months || user.subscription.amountPaise !== months*plan.pricePaise)
+        return res.status(409).json({message:"Finish or cancel the existing checkout first."});
+      const current = await prepaid.sync(user,config);
+      if (current.subscription.status !== "created") return res.status(409).json({message:"Payment status changed. Refresh billing."});
+      return res.json({success:true,paymentUrl:current.subscription.linkUrl});
+    }
     if (!migrating && user.subscription?.status === "created" && user.subscription?.providerSubscriptionId) {
+      if (months) return res.status(409).json({message:"Cancel the pending monthly subscription first."});
       if (user.subscription.plan !== planId || user.subscription.policyVersion !== POLICY_VERSION) return res.status(409).json({ success: false, message: "A subscription checkout is already pending." });
       const { data: pending } = await axios.get("https://api.razorpay.com/v1/subscriptions/" + encodeURIComponent(user.subscription.providerSubscriptionId),
         { auth: { username: config.keyId, password: config.keySecret }, timeout: 8000 });
@@ -106,6 +121,8 @@ exports.createCheckout = async (req, res) => {
       _id: user._id,
       "subscription.status": { $in: [null, "inactive", "cancelled", "completed", "expired"] },
       "subscription.checkoutStartedAt": user.subscription?.checkoutStartedAt || null,
+      "subscription.providerSubscriptionId":user.subscription.providerSubscriptionId || null,
+      "subscription.linkId":user.subscription.linkId || null,
     };
     if (user.subscription?.status === "created" && !user.subscription.providerSubscriptionId && user.subscription.checkoutStartedAt) {
       claimFilter["subscription.status"] = "created";
@@ -118,6 +135,7 @@ exports.createCheckout = async (req, res) => {
     const claim = await User.findOneAndUpdate(
       claimFilter,
       { $set: {
+        "subscription.months":months,"subscription.linkId":null,"subscription.linkUrl":null,"subscription.amountPaise":months*plan.pricePaise,
         "subscription.mode": mode(), "subscription.paidThrough": null, "subscription.currentPeriodEnd": null,
         "subscription.lastPaymentId": null, "subscription.plan": planId, "subscription.status": "created", "subscription.provider": "razorpay",
         "subscription.providerSubscriptionId": null, "subscription.checkoutStartedAt": claimAt,
@@ -128,6 +146,13 @@ exports.createCheckout = async (req, res) => {
     );
     if (!claim) return res.status(409).json({ success: false, message: "A subscription request is already in progress. Refresh billing status." });
 
+    if (months) {
+      const link = await prepaid.create(user,plan,months,config);
+      const result = await User.updateOne({_id:user._id,"subscription.checkoutStartedAt":claimAt},
+        {$set:{"subscription.linkId":link.id,"subscription.linkUrl":link.short_url,"subscription.checkoutStartedAt":null}});
+      if (!result.matchedCount) return res.status(409).json({message:"Checkout changed. Refresh billing."});
+      return res.status(201).json({success:true,paymentUrl:link.short_url});
+    }
     const { data } = await axios.post("https://api.razorpay.com/v1/subscriptions", {
       plan_id: plan.planId,
       total_count: Number(process.env.PRO_BILLING_CYCLES || 120),
@@ -149,7 +174,7 @@ exports.createCheckout = async (req, res) => {
   } catch (error) {
     if (claimAt) await User.updateOne({ _id: req.user.id, "subscription.checkoutStartedAt": claimAt }, { $set: { "subscription.status": "inactive", "subscription.checkoutStartedAt": null } }).catch(() => {});
     const status = error.status || error.response?.status || 502;
-    return res.status(status).json({ success: false, message: error.status ? error.message : "Could not start subscription checkout." });
+    return res.status(status).json({ success: false, message: "Could not start checkout. Refresh billing before retrying." });
   }
 };
 
@@ -176,6 +201,11 @@ exports.cancelSubscription = async (req, res) => {
   try {
     const config = razorpayConfig();
     const user = await User.findById(req.user.id);
+    if(user?.subscription.linkId && user.subscription.mode === mode() && user.subscription.status==="created") {
+      const current=await prepaid.sync(user,config,true);
+      if(current.subscription.status!=="cancelled") return res.status(409).json({message:"Refresh billing to check your payment."});
+      return res.json({success:true,message:"Pending checkout cancelled."});
+    }
     const id = user?.subscription?.providerSubscriptionId;
     if (!id || user.subscription.mode !== mode()) return res.status(404).json({ success: false, message: "No Razorpay subscription was found." });
     if (["cancelled", "completed"].includes(user.subscription.status) || user.subscription.cancelAtPeriodEnd) {
@@ -210,6 +240,16 @@ exports.webhook = async (req, res) => {
   try {
     const event = JSON.parse(req.body.toString("utf8"));
     if (await BillingEvent.exists({ eventId })) return res.json({ received: true, duplicate: true });
+    if (["payment_link.paid","payment_link.cancelled","payment_link.expired"].includes(event.event)) {
+      const linkId=event.payload?.payment_link?.entity?.id;
+      if (typeof linkId!=="string" || !/^plink_[a-zA-Z0-9]+$/.test(linkId)) return res.status(400).json({received:false});
+      const account=await User.findOne({"subscription.linkId":linkId,"subscription.mode":mode()});
+      if (account) {
+        const current=await prepaid.sync(account,razorpayConfig());
+        if (current.subscription.status==="created") return res.status(503).json({received:false});
+      }
+      return res.json({received:true});
+    }
     const entity = event.payload?.subscription?.entity;
     const payment = event.payload?.payment?.entity;
     const subscriptionId = entity?.id || payment?.subscription_id;
