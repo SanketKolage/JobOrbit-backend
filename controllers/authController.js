@@ -14,7 +14,7 @@ function generateToken(user, tokenType = "access") {
       sub: user._id, jti: crypto.randomUUID(),
       email: user.email,
       role: user.role || "user",
-      tokenType,
+      tokenType, version:user.sessionVersion || 0,
     },
     tokenType === "refresh" ? JWT_REFRESH_SECRET : JWT_SECRET,
     { expiresIn: tokenType === "refresh" ? "30d" : "15m" }
@@ -28,9 +28,9 @@ async function rotateRefreshToken(user, refreshToken) {
     return;
   }
 
-  user.refreshTokenHash = digest(refreshToken);
-  user.lastLoginAt = new Date();
-  await user.save();
+  const rotated = await User.updateOne({_id:user._id,password:user.password},
+    {$set:{refreshTokenHash:digest(refreshToken),lastLoginAt:new Date()}});
+  if (!rotated.matchedCount) throw Error("Sign in again.");
 }
 
 exports.signup = async (req, res) => {
@@ -84,7 +84,7 @@ exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (typeof email!=="string" || typeof password!=="string" || !email || !password || Buffer.byteLength(password)>72) {
       return res.status(400).json({ success: false, message: "Email and password are required" });
     }
     if (String(password).length > 128) return res.status(401).json({ success: false, message: "Invalid credentials" });
@@ -134,7 +134,7 @@ exports.refreshToken = async (req, res) => {
       return res.status(401).json({ success: false, message: "Invalid refresh token" });
     }
 
-    const valid = decoded.tokenType === "refresh" && digest(refreshToken) === user.refreshTokenHash;
+    const valid = (decoded.version ?? 0) === (user.sessionVersion ?? 0) && decoded.tokenType === "refresh" && digest(refreshToken) === user.refreshTokenHash;
     if (!valid) {
       return res.status(401).json({ success: false, message: "Invalid refresh token" });
     }

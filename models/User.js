@@ -10,6 +10,10 @@ const UserSchema = new mongoose.Schema(
       enum: ["user", "admin"],
       default: "user",
     },
+    resetHash: { type: String, select: false },
+    resetExpires: { type: Date, select: false },
+    resetSentAt: { type: Date, select: false },
+    sessionVersion: { type: Number, default: 0 },
     refreshTokenHash: { type: String, default: null },
     lastLoginAt: { type: Date, default: null },
     subscription: {

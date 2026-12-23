@@ -36,7 +36,7 @@ exports.getOverview = async (req, res) => {
 
 exports.getUsers = async (req, res) => {
   try {
-    const users = await User.find().sort({ createdAt: -1 }).select("-password");
+    const users = await User.find().sort({ createdAt: -1 }).select("name email role createdAt lastLoginAt");
     return res.json({ success: true, users });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
@@ -54,7 +54,7 @@ exports.updateUserRole = async (req, res) => {
       req.params.userId,
       { role },
       { new: true }
-    ).select("-password");
+    ).select("name email role createdAt lastLoginAt");
 
     if (!user) {
       return res.status(404).json({ success: false, message: "User not found" });
