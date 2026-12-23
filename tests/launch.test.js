@@ -74,3 +74,14 @@ test("Default provider excludes paid models even when their keys are configured"
   });
   assert.deepEqual((await ai.parseResume("SQL")).skills,["SQL"]);
 });
+
+test("Local resume fallback and letter preserve supplied evidence during provider outage",async()=>{
+  delete process.env.OPENROUTER_API_KEY;
+  delete process.env.ALLOW_PAID_AI;
+  const parsed=await ai.parseResume("Sam Example\nsam@example.invalid\nPython React SQL");
+  assert.equal(parsed.source,"local");
+  assert.ok(parsed.skills.includes("Python"));
+  const letter=await ai.generateCoverLetter(parsed,{title:"Python developer",company:"Orbit Example"});
+  assert.ok(letter.includes("Python"));
+  assert.doesNotMatch(letter,/years of experience/);
+});

@@ -69,10 +69,10 @@ app.get("/api/health", (req, res) => {
 
 // ── Global Error Handler ──────────────────────────────────────────────────────
 app.use((err, req, res, next) => {
-  console.error("Unhandled server error:", err?.message || err);
+  console.error("Unhandled server error:", err?.name);
   res.status(err.status || 500).json({
     success: false,
-    message: err.message || "Internal Server Error",
+    message: process.env.NODE_ENV === "production" ? "Request failed. Check the input and retry." : err.message || "Internal Server Error",
     code: err.code || "SERVER_ERROR",
   });
 });
@@ -94,8 +94,7 @@ if (require.main === module) {
     if (process.env.ENABLE_JOB_SCHEDULER === "true") require("./services/job/jobAlertScheduler.service").start();
     console.log("Job alert scheduler", process.env.ENABLE_JOB_SCHEDULER === "true" && process.env.RAPIDAPI_KEY ? "enabled" : "disabled");
     subscriptionController.startReconciliation();
-    require("./launchProbe")().catch(() => console.warn("OrbitQA probe failed"));
-    require("./launchProbe").checkApplication().catch(e=>console.warn("OrbitQA workflow",e.name));
+    require("./services/checkMail")().catch(() => console.warn("Mail test unavailable"));
     const shutdown = () => server.close(() => process.exit(0));
     process.on("SIGTERM", shutdown);
     process.on("SIGINT", shutdown);

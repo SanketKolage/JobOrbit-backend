@@ -23,6 +23,16 @@ Create monthly Premium (INR 149) and Pro (INR 249) plans in Razorpay, then confi
 
 Use Razorpay Test credentials until the checkout and webhook flow has been verified. The backend grants paid access only after a signed subscription.charged webhook and payment verification. For live billing, use a separate webhook secret, live plan IDs and live API key pair with `PAYMENT_MODE=live`. Sandbox access does not transfer. Do not put credentials in Git or frontend variables. Use HTTPS and the production client origin when deploying.
 
+## Prepaid access and delivery checks
+
+The checkout request requires the current policyVersion, acceptedTerms set to true, a plan and a numeric months field. Use 1 or 2 for a single payment at the monthly price multiplied by the number of months. Only 0 starts recurring billing. One-time checkout uses Razorpay Standard Payment Links with a one-hour expiry. Add payment_link.paid, payment_link.cancelled and payment_link.expired to the webhook. Job Orbit independently checks pending payment links on the billing page and every five minutes while the service is running. A successful redirect alone grants no access.
+
+Use OPENROUTER_API_KEY for the free router. Leave ALLOW_PAID_AI disabled. Local extraction can recover basic contact information and known skills if an AI provider is unavailable. Review extracted data before applying.
+
+Set BREVO_API_KEY and BREVO_SENDER_EMAIL for HTTPS delivery. The sender must be verified with Brevo. Keep ORBIT_CHECK off unless performing a one-time deployment check. In test mode an owner email in ORBIT_CHECK enables one sample message with an innocuous attachment, guarded by a unique MongoDB claim. Check the inbox separately from provider acceptance. Disable the switch after the check. Users can download unsent EML drafts in test mode. Live delivery requires explicit user action. Review unconfirmed deliveries with the provider before permitting another send.
+
+Run npm test for the backend and node --test tests/billing.test.cjs from the frontend directory for the billing component tests.
+
 ## Deployment requirements
 
 Production startup fails when MongoDB URI, both JWT secrets, or `CLIENT_URL` are missing. Use a persistent MongoDB service, HTTPS, an object store for uploaded resumes, a mail provider, monitoring, backups, and a deployment with a continuously running Node process. New uploads are stored as private MongoDB attachments. Monitor storage usage.
