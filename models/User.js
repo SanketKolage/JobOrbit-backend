@@ -12,6 +12,20 @@ const UserSchema = new mongoose.Schema(
     },
     refreshTokenHash: { type: String, default: null },
     lastLoginAt: { type: Date, default: null },
+    subscription: {
+      plan: { type: String, enum: ["free", "premium", "pro"], default: "free" },
+      status: { type: String, enum: ["inactive", "created", "authenticated", "active", "pending", "paused", "halted", "cancelled", "completed"], default: "inactive" },
+      provider: { type: String, enum: ["razorpay", null], default: null },
+      providerSubscriptionId: { type: String, default: null },
+      currentPeriodEnd: { type: Date, default: null },
+      paidThrough: { type: Date, default: null },
+      lastPaymentId: { type: String, default: null },
+      cancelAtPeriodEnd: { type: Boolean, default: false },
+      policyVersion: { type: String, default: null },
+      termsAcceptedAt: { type: Date, default: null },
+      checkoutStartedAt: { type: Date, default: null },
+      updatedAt: { type: Date, default: Date.now },
+    },
   },
   { timestamps: true }
 );

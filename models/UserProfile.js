@@ -49,7 +49,6 @@ const UserProfileSchema = new mongoose.Schema(
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      sparse: true,
     },
     name: { type: String, default: "" },
     email: { type: String, default: "" },
@@ -86,6 +85,8 @@ const UserProfileSchema = new mongoose.Schema(
     portfolioUrl: { type: String, default: "" },
     githubUrl: { type: String, default: "" },
     linkedInUrl: { type: String, default: "" },
+    jobAlertsEnabled: { type: Boolean, default: false },
+    lastJobAlertAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

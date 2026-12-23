@@ -1,6 +1,7 @@
 const jwt = require("jsonwebtoken");
 
-const JWT_SECRET = process.env.JWT_SECRET || "change-me-in-production";
+const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === "production" ? null : "local-development-only-jwt-secret");
+if (!JWT_SECRET) throw new Error("JWT_SECRET must be configured in production.");
 
 module.exports = function authMiddleware(req, res, next) {
   try {

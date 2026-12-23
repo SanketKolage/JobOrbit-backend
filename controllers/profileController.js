@@ -1,5 +1,6 @@
 const Resume = require("../models/Resume");
 const UserProfile = require("../models/UserProfile");
+const User = require("../models/User");
 
 function cleanStringArray(value) {
   if (Array.isArray(value)) return value.filter(Boolean).map((item) => String(item).trim()).filter(Boolean);
@@ -37,6 +38,7 @@ function defaultProfile() {
     portfolioUrl: "",
     githubUrl: "",
     linkedInUrl: "",
+    jobAlertsEnabled: false,
   };
 }
 
@@ -93,6 +95,12 @@ exports.getProfile = async (req, res) => {
 exports.updateProfile = async (req, res) => {
   try {
     const existing = await ensureProfile(req.user.id);
+    if (req.body.jobAlertsEnabled === true) {
+      const user = await User.findById(req.user.id).select("subscription");
+      if (user?.subscription?.plan !== "pro" || user.subscription.status !== "active") {
+        return res.status(402).json({ success: false, code: "PRO_REQUIRED", message: "Scheduled job alerts require an active Job Orbit Pro subscription." });
+      }
+    }
     const payload = {
       ...existing.toObject(),
       ...req.body,

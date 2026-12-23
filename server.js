@@ -13,22 +13,24 @@ const adminRoutes = require("./routes/adminRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
 const interviewRoutes = require("./routes/interviewRoutes");
 const aiRoutes = require("./routes/aiRoutes");
+const subscriptionRoutes = require("./routes/subscriptionRoutes");
+const subscriptionController = require("./controllers/subscriptionController");
 
 const app = express();
 
 app.disable("x-powered-by");
-
-// ── Connect Database ──────────────────────────────────────────────────────────
-if (process.env.MONGO_URI) {
-  connectDB();
-} else {
-  console.warn("⚠️ MONGO_URI is not set. Set it in server/.env before using database-backed features.");
-}
+app.set("trust proxy", 1);
 
 // ── Middleware ────────────────────────────────────────────────────────────────
+const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173").split(",").map((value) => value.trim()).filter(Boolean);
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || "http://localhost:5173",
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+      const error = new Error("Origin is not allowed by CORS");
+      error.status = 403;
+      return callback(error);
+    },
     credentials: true,
   })
 );
@@ -38,8 +40,11 @@ app.use((req, res, next) => {
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   next();
 });
-app.use(express.json({ limit: "50mb" }));
-app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+// Razorpay requires the untouched request bytes to verify its webhook signature.
+app.post("/api/subscription/webhook", express.raw({ type: "application/json", limit: "1mb" }), subscriptionController.webhook);
+app.use(express.json({ limit: "2mb" }));
+app.use(express.urlencoded({ extended: true, limit: "2mb" }));
+app.use("/api/subscription", subscriptionRoutes);
 
 // ── Static Uploads ────────────────────────────────────────────────────────────
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
@@ -57,7 +62,9 @@ app.use("/api/ai", aiRoutes);
 
 // ── Health Check ──────────────────────────────────────────────────────────────
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", message: "Auto Job Applier API running 🚀" });
+  const mongoose = require("mongoose");
+  const ready = mongoose.connection.readyState === 1;
+  res.status(ready ? 200 : 503).json({ status: ready ? "ok" : "not_ready", database: ready ? "connected" : "disconnected", service: "Job Orbit API" });
 });
 
 // ── Global Error Handler ──────────────────────────────────────────────────────
@@ -71,6 +78,27 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = Number(process.env.PORT) || 5000;
-app.listen(PORT, () => {
-  console.log(`🚀 Server running on http://localhost:${PORT}`);
-});
+if (require.main === module) {
+  const missing = process.env.NODE_ENV === "production"
+    ? ["MONGO_URI", "JWT_SECRET", "JWT_REFRESH_SECRET", "CLIENT_URL"].filter((key) => !process.env[key])
+    : [];
+  const invalidSecrets = process.env.NODE_ENV === "production" && process.env.JWT_SECRET && process.env.JWT_REFRESH_SECRET
+    && (process.env.JWT_SECRET.length < 32 || process.env.JWT_REFRESH_SECRET.length < 32 || process.env.JWT_SECRET === process.env.JWT_REFRESH_SECRET);
+  if (invalidSecrets) missing.push("distinct JWT secrets of at least 32 characters");
+  if (missing.length) {
+    console.error(`Missing required production configuration: ${missing.join(", ")}`);
+    process.exit(1);
+  }
+  connectDB().then(() => {
+    const server = app.listen(PORT, () => console.log(`Job Orbit API listening on port ${PORT}`));
+    if (process.env.ENABLE_JOB_SCHEDULER === "true") require("./services/job/jobAlertScheduler.service").start();
+    const shutdown = () => server.close(() => process.exit(0));
+    process.on("SIGTERM", shutdown);
+    process.on("SIGINT", shutdown);
+  }).catch((error) => {
+    console.error("Database startup failed:", error.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { app };

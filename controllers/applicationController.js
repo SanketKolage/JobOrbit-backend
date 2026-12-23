@@ -54,6 +54,12 @@ function normalizeStatus(status) {
 exports.createApplication = async (req, res) => {
   try {
     const { resumeId, jobId, priority } = req.body;
+    if (!resumeId || !jobId) return res.status(400).json({ success: false, message: "Resume and job are required." });
+    const [resume, job] = await Promise.all([
+      Resume.findOne({ _id: resumeId, userId: req.user.id }).select("_id"),
+      Job.findOne({ _id: jobId, userId: req.user.id }).select("_id"),
+    ]);
+    if (!resume || !job) return res.status(404).json({ success: false, message: "Resume or job not found." });
 
     const existing = await Application.findOne({ userId: req.user.id, resumeId, jobId });
     if (existing) {
@@ -61,7 +67,11 @@ exports.createApplication = async (req, res) => {
     }
 
     const application = new Application({ userId: req.user.id, resumeId, jobId, priority: priority || "medium", status: "new" });
-    await application.save();
+    try { await application.save(); }
+    catch (error) {
+      if (error.code === 11000) return res.status(409).json({ success: false, message: "Application already exists" });
+      throw error;
+    }
 
     res.status(201).json({ success: true, application });
   } catch (error) {
@@ -84,7 +94,7 @@ exports.autoApplyJobs = async (req, res) => {
 
     const results = [];
     for (const jobId of jobIds) {
-      const job = await Job.findById(jobId);
+      const job = await Job.findOne({ _id: jobId, userId: req.user.id });
       if (!job) {
         results.push({ jobId, status: "failed", message: "Job not found" });
         continue;
@@ -96,44 +106,20 @@ exports.autoApplyJobs = async (req, res) => {
         continue;
       }
 
+      const hasDirectApply = !!job.applyUrl && /^https?:\/\//i.test(job.applyUrl);
       const app = new Application({
         userId: req.user.id,
         resumeId,
         jobId,
-        status: "applying",
-        autoApplyEligible: !!job.applyUrl,
-        notes: "Auto Apply started",
+        status: hasDirectApply ? "ready" : "manual_action_required",
+        autoApplyEligible: false,
+        applicationUrl: hasDirectApply ? job.applyUrl : undefined,
+        notes: hasDirectApply
+          ? "Application prepared. Review the employer form and submit it yourself; Job Orbit does not confirm external submissions."
+          : "No verified direct application URL is available. Open the job listing and complete the application manually.",
       });
-
-      const hasDirectApply = !!job.applyUrl && /^https?:\/\//i.test(job.applyUrl);
-      const blockedByManualCheck = !hasDirectApply || /captcha|otp|login|verify|manual/i.test(`${job.title} ${job.company} ${job.description || ""}`);
-
-      app.status = blockedByManualCheck ? "manual_action_required" : "applying";
-      app.notes = blockedByManualCheck
-        ? "Manual Action Required: direct apply link blocked or login/verification required."
-        : "Auto Apply initiated; submission requires live external confirmation";
-
       await app.save();
-
-      if (blockedByManualCheck) {
-        results.push({ jobId, status: "manual_action_required", message: app.notes });
-        continue;
-      }
-
-      const confirmed = false;
-      if (confirmed) {
-        app.status = "applied";
-        app.appliedAt = new Date();
-        app.appliedVia = "auto";
-        app.applicationUrl = job.applyUrl;
-        await app.save();
-        results.push({ jobId, status: "applied" });
-      } else {
-        app.status = "failed";
-        app.notes = "Submission was not confirmed by the external job system.";
-        await app.save();
-        results.push({ jobId, status: "failed", message: "Submission not confirmed; manual review required." });
-      }
+      results.push({ jobId, status: app.status, message: app.notes, applicationId: app._id });
     }
 
     return res.json({ success: true, results });

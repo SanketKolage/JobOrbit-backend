@@ -118,5 +118,6 @@ const ApplicationSchema = new mongoose.Schema(
 
 ApplicationSchema.index({ userId: 1, createdAt: -1 });
 ApplicationSchema.index({ userId: 1, status: 1 });
+ApplicationSchema.index({ userId: 1, resumeId: 1, jobId: 1 }, { unique: true });
 
 module.exports = mongoose.model("Application", ApplicationSchema);

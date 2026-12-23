@@ -2,8 +2,9 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 
-const JWT_SECRET = process.env.JWT_SECRET || "change-me-in-production";
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET || "change-me-refresh-token";
+const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === "production" ? null : "local-development-only-jwt-secret");
+const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || (process.env.NODE_ENV === "production" ? null : "local-development-only-refresh-secret");
+if (!JWT_SECRET || !JWT_REFRESH_SECRET) throw new Error("JWT_SECRET and JWT_REFRESH_SECRET must be configured in production.");
 
 function generateToken(user, tokenType = "access") {
   return jwt.sign(
@@ -36,6 +37,10 @@ exports.signup = async (req, res) => {
 
     if (!name || !email || !password) {
       return res.status(400).json({ success: false, message: "Name, email and password are required" });
+    }
+
+    if (String(password).length < 10 || String(password).length > 128) {
+      return res.status(400).json({ success: false, message: "Password must be between 10 and 128 characters." });
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
@@ -80,6 +85,7 @@ exports.login = async (req, res) => {
     if (!email || !password) {
       return res.status(400).json({ success: false, message: "Email and password are required" });
     }
+    if (String(password).length > 128) return res.status(401).json({ success: false, message: "Invalid credentials" });
 
     const normalizedEmail = String(email).trim().toLowerCase();
     const user = await User.findOne({ email: normalizedEmail });
