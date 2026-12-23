@@ -244,6 +244,7 @@ exports.webhook = async (req, res) => {
     console.warn("OrbitBilling webhook signature rejected");
     return res.status(401).json({ success: false, message: "Invalid webhook signature." });
   }
+  require("../services/billingAlerts").observeSignedResponse(res);
   try {
     const event = JSON.parse(req.body.toString("utf8"));
     if (await BillingEvent.exists({ eventId })) return res.json({ received: true, duplicate: true });

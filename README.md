@@ -38,3 +38,7 @@ Run npm test for the backend and node --test tests/billing.test.cjs from the fro
 Production startup fails when MongoDB URI, both JWT secrets, or `CLIENT_URL` are missing. Use a persistent MongoDB service, HTTPS, an object store for uploaded resumes, a mail provider, monitoring, backups, and a deployment with a continuously running Node process. New uploads are stored as private MongoDB attachments. Monitor storage usage.
 
 Before rollout to a database that already contains application records, deduplicate rows by `(userId, resumeId, jobId)` before MongoDB builds the new unique index. Keep the newest record and reconcile statuses/notes into it; do not run a deletion migration without reviewing its dry-run output first.
+
+## Live billing alerts
+
+Set BILLING_ALERT_EMAIL to the owner's inbox in Render. The live service sends one confirmation per database. It checks billing at startup and hourly while running. Brevo sends at most one notice per category per six hours for configuration, provider checks, webhook settings and signed-event processing failures. Repeated failures within that window remain visible in service logs. The backup cannot report a sleeping or unreachable service. Set Alert Email on the existing live Razorpay webhook separately to cover delivery failures. Keep the webhook secret and selected events unchanged when editing the email.
