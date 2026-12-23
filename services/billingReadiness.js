@@ -3,6 +3,21 @@ const axios=require("axios");
 const endpoint="https://joborbit-backend-1yz3.onrender.com/api/subscription/webhook";
 const expected=["subscription.authenticated","subscription.activated","subscription.charged","subscription.pending","subscription.halted","subscription.cancelled","subscription.completed","subscription.paused","subscription.resumed","payment_link.paid","payment_link.expired","payment_link.cancelled"];
 const log=(...args)=>console.log("OrbitBilling",...args);
+function alertDestination(item, owner) {
+  // Only inspect notification fields on the exact Job Orbit endpoint.
+  const fields=Object.entries(item).filter(([key])=>/mail|alert|notification|contact/i.test(key));
+  if (!fields.length) return "unreported";
+  const addresses=[];
+  function collect(value) {
+    if (Array.isArray(value)) return value.forEach(collect);
+    if (value && typeof value==="object") return Object.values(value).forEach(collect);
+    if (typeof value==="string") addresses.push(...value.toLowerCase().split(/[,;\s<>]+/).filter(x=>x.includes("@")));
+  }
+  fields.forEach(([,value])=>collect(value));
+  if (owner && addresses.includes(owner.trim().toLowerCase())) return "owner-match";
+  if (!addresses.length) return fields.every(([,v])=>v==null || v==="" || (Array.isArray(v)&&!v.length)) ? "empty":"unreported";
+  return !owner || addresses.some(a=>a.includes("*")) ? "present":"other";
+}
 module.exports=async function audit(){
  const env=process.env;
  const mode=env.PAYMENT_MODE;
@@ -39,8 +54,8 @@ module.exports=async function audit(){
    if(ours.length!==1) await alerts.notify("webhook");
    for(const item of ours){
      const events=Array.isArray(item.events)?item.events:Object.keys(item.events||{}).filter(k=>[1,true,"1","true"].includes(item.events[k]));
-     const contacts=item.emails ?? item.alert_email ?? item.alert_emails ?? item.alertEmail ?? item.email;
-     const alertState=contacts===undefined?"unreported":JSON.stringify(contacts).includes("@")?"present":"empty";
+     const alertState=alertDestination(item,env.BILLING_ALERT_EMAIL);
+     if (item.updated_at && Number.isFinite(Number(item.updated_at))) log("hook modified epoch",Number(item.updated_at));
      if (!(item.active===true || item.active===1 || item.is_active===true || item.status==="active") ||
          item.secret_exists===false || expected.some(event=>!events.includes(event))) await alerts.notify("webhook");
      log("hook active",item.active??item.is_active??item.status??"unspecified","missing",expected.filter(x=>!events.includes(x)).join(",")||"none","alertEmail",alertState,"secretSet",item.secret_exists===true);
@@ -53,3 +68,5 @@ module.exports=async function audit(){
  })
  ]);
 };
+
+module.exports.alertDestination=alertDestination;

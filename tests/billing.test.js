@@ -84,6 +84,7 @@ test("Live checkout discards sandbox access, rejects overlapping requests and do
 test("Startup billing audit is read-only and recognizes active events from the merchant API",async t=>{
   const expected=["subscription.authenticated","subscription.activated","subscription.charged","subscription.pending","subscription.halted","subscription.cancelled","subscription.completed","subscription.paused","subscription.resumed","payment_link.paid","payment_link.expired","payment_link.cancelled"];
   Object.assign(process.env,{PAYMENT_MODE:"live",RAZORPAY_KEY_ID:"rzp_live_mock",RAZORPAY_KEY_SECRET:"sample-key",RAZORPAY_WEBHOOK_SECRET:"sample-hook",RAZORPAY_PLAN_ID_PREMIUM:"plan_premium",RAZORPAY_PLAN_ID_PRO:"plan_pro",PREMIUM_PLAN_PRICE_PAISE:"14900",PRO_PLAN_PRICE_PAISE:"24900"});
+  delete process.env.BILLING_ALERT_EMAIL;
   const records=[];
   t.mock.method(console,"log",(...args)=>records.push(args.join(" ")));
   const hook={url:"https://joborbit-backend-1yz3.onrender.com/api/subscription/webhook",active:true,emails:["private@example.invalid"],secret_exists:true,events:Object.fromEntries(expected.map(e=>[e,true]))};
@@ -100,4 +101,16 @@ test("Startup billing audit is read-only and recognizes active events from the m
   await audit();
   assert.ok(records.some(s=>s.includes("missing subscription.charged")));
   assert.doesNotMatch(records.join(" "),/sample-key|sample-hook|private@example/);
+});
+
+test("Webhook email comparison distinguishes a hidden field from an exact owner match",()=>{
+  const check=require("../services/billingReadiness").alertDestination;
+  const owner="owner@example.invalid";
+  assert.equal(check({active:true},owner),"unreported");
+  assert.equal(check({alert_email:null},owner),"empty");
+  assert.equal(check({emails:["OTHER@example.invalid"]},owner),"other");
+  assert.equal(check({alert_email:"o***@example.invalid"},owner),"present");
+  assert.equal(check({alert_email:"Owner@example.invalid"},owner),"owner-match");
+  assert.equal(check({notification_emails:[{address:owner}]},owner),"owner-match");
+  assert.equal(check({url:owner,notes:owner},owner),"unreported");
 });
