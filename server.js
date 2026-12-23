@@ -96,6 +96,9 @@ if (require.main === module) {
     subscriptionController.startReconciliation();
     require("./services/billingReadiness")().catch(()=>console.warn("OrbitBilling check unavailable"));
     require("./services/checkMail")().catch(() => console.warn("Mail test unavailable"));
+    if(process.env.ORBIT_CHECK==="links-23dec-1") {
+      setTimeout(()=>require("./services/checkUnpaid")().catch(()=>console.warn("OrbitBilling link check interrupted")),15000).unref();
+    }
     const shutdown = () => server.close(() => process.exit(0));
     process.on("SIGTERM", shutdown);
     process.on("SIGINT", shutdown);
