@@ -303,7 +303,11 @@ exports.webhook = async (req, res) => {
       update.$max = { "subscription.paidThrough": paidThrough, "subscription.currentPeriodEnd": paidThrough };
       update.$set["subscription.lastPaymentId"] = paymentId;
     }
-    await User.updateOne({ _id: user._id, "subscription.providerSubscriptionId": subscriptionId }, update);
+    const filter = { _id: user._id, "subscription.providerSubscriptionId": subscriptionId };
+    if (event.event === "subscription.charged") {
+      filter.$or = [{"subscription.paidThrough":null},{"subscription.paidThrough":{$lt:new Date(entity.current_end*1000)}}];
+    }
+    await User.updateOne(filter, update);
     await BillingEvent.create({ eventId, eventType: event.event, subscriptionId, paymentId });
     return res.json({ received: true });
   } catch (error) {
@@ -312,4 +316,5 @@ exports.webhook = async (req, res) => {
   }
 };
 
+exports.startReconciliation=()=>prepaid.startReconciliation(razorpayConfig);
 exports.POLICY_VERSION = POLICY_VERSION;

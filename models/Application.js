@@ -87,6 +87,8 @@ const ApplicationSchema = new mongoose.Schema(
       enum: ["email", "portal", "linkedin", "manual", "auto"],
     },
     appliedAt: Date,
+    emailState: String,
+    emailReceipt: String,
     applicationUrl: String,
 
     // Follow-up tracking

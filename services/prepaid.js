@@ -56,4 +56,25 @@ async function sync(user,config,cancel=false) {
   return await User.findOneAndUpdate({_id:user._id,"subscription.linkId":link.id,"subscription.mode":mode(),"subscription.status":"created"},
     {$set:patch,$unset:{"subscription.linkUrl":1}},{new:true}).select("subscription") || User.findById(user._id).select("subscription");
 }
-module.exports={expiry,create,sync};
+function startReconciliation(getConfig) {
+  let running=false;
+  async function sweep(){
+    if(running)return;
+    running=true;
+    try {
+      const pending=await User.find({"subscription.status":"created","subscription.mode":mode(),
+        "subscription.months":{$in:[1,2]},"subscription.linkId":{$type:"string"}})
+        .sort({"subscription.updatedAt":1}).limit(25).select("subscription");
+      for(const user of pending){
+        try { await sync(user,getConfig()); }
+        catch { console.warn("Prepaid confirmation deferred"); }
+        await User.updateOne({_id:user._id,"subscription.linkId":user.subscription.linkId,"subscription.status":"created"},
+          {$set:{"subscription.updatedAt":new Date()}});
+      }
+    } finally { running=false; }
+  }
+  const run=()=>sweep().catch(()=>console.warn("Billing reconciliation deferred"));
+  setInterval(run,300000).unref();
+  run();
+}
+module.exports={expiry,create,sync,startReconciliation};

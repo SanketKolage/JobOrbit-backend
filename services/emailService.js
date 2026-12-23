@@ -1,98 +1,43 @@
 const nodemailer = require("nodemailer");
-const path = require("path");
-
-function createTransporter() {
-  return nodemailer.createTransport({
-    host: process.env.EMAIL_HOST || "smtp.gmail.com",
-    port: parseInt(process.env.EMAIL_PORT) || 587,
-    secure: false,
-    auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.EMAIL_PASS,
-    },
+const path = require("node:path");
+const address = value => typeof value === "string" && /^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(value);
+function configured() {
+  return Boolean(process.env.BREVO_API_KEY && address(process.env.BREVO_SENDER_EMAIL));
+}
+function compose({to,subject,intro,coverLetter,attachment,fileName,candidateName,candidateEmail}) {
+  if (!address(to)) throw new Error("Invalid recipient");
+  if (attachment && !Buffer.isBuffer(attachment)) throw new Error("Invalid attachment");
+  return {
+    to, subject:String(subject).replace(/[\r\n]/g," ").slice(0,180),
+    text:[intro,coverLetter,candidateName,candidateEmail].filter(Boolean).join("\n\n"),
+    ...(address(candidateEmail) ? {replyTo:candidateEmail}:{}),
+    attachments:attachment ? [{filename:path.basename(fileName).replace(/[\r\n]/g,""),content:attachment}]:[]
+  };
+}
+async function draft(input) {
+  const transport = nodemailer.createTransport({streamTransport:true,buffer:true,newline:"windows"});
+  const info = await transport.sendMail({...compose(input),headers:{"X-Unsent":"1"}});
+  return info.message;
+}
+async function sendApplicationEmail(input) {
+  if (!configured()) throw new Error("Email delivery unavailable");
+  const mail=compose(input);
+  const response=await fetch("https://api.brevo.com/v3/smtp/email",{
+    method:"POST",signal:AbortSignal.timeout(15000),redirect:"error",
+    headers:{"api-key":process.env.BREVO_API_KEY,"Content-Type":"application/json"},
+    body:JSON.stringify({
+      sender:{email:process.env.BREVO_SENDER_EMAIL,name:"Job Orbit"},
+      to:[{email:mail.to}],subject:mail.subject,textContent:mail.text,
+      ...(mail.replyTo?{replyTo:{email:mail.replyTo}}:{}),
+      ...(mail.attachments.length?{attachment:mail.attachments.map(a=>({name:a.filename,content:a.content.toString("base64")}))}:{})
+    })
   });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok || !data.messageId) throw Object.assign(new Error("Email delivery could not be confirmed"),{status:response.status});
+  return {messageId:data.messageId};
 }
-
-// ── Send Application Email ─────────────────────────────────────────────────────
-async function sendApplicationEmail({
-  to,           // Employer email
-  subject,
-  intro,
-  coverLetter,
-  attachment, fileName,
-  candidateName,
-  candidateEmail,
-}) {
-  if (!process.env.EMAIL_USER ) {
-    throw new Error("Email credentials not configured in .env");
-  }
-
-  const transporter = createTransporter();
-
-  const htmlBody = `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-      <p>${intro}</p>
-      <hr />
-      <div style="white-space: pre-line; line-height: 1.6;">
-        ${coverLetter.replace(/\n/g, "<br/>")}
-      </div>
-      <hr />
-      <p style="color: #666; font-size: 12px;">
-        ${candidateName}<br/>
-        ${candidateEmail}
-      </p>
-    </div>
-  `;
-
-  const mailOptions = {
-    from: `"${candidateName}" <${process.env.EMAIL_USER}>`,
-    to,
-    subject,
-    text: [intro, coverLetter, candidateName, candidateEmail].join("\n\n"),
-    attachments: [{ filename: path.basename(fileName), content: attachment }],
-  };
-
-  const info = await transporter.sendMail(mailOptions);
-  return { messageId: info.messageId, accepted: info.accepted };
+async function sendFollowUpEmail(input) {
+  return sendApplicationEmail({...input,subject:"Following up on "+input.jobTitle,
+    intro:"Dear Hiring Manager,\n\nI’m following up on my application for "+input.jobTitle+" at "+input.companyName+". I would appreciate an update when convenient.\n\nBest regards,"});
 }
-
-// ── Send Follow-up Email ───────────────────────────────────────────────────────
-async function sendFollowUpEmail({
-  to,
-  candidateName,
-  candidateEmail,
-  jobTitle,
-  companyName,
-  appliedDate,
-}) {
-  if (!process.env.EMAIL_USER ) {
-    throw new Error("Email credentials not configured in .env");
-  }
-
-  const transporter = createTransporter();
-
-  const subject = `Following Up – ${jobTitle} Application – ${candidateName}`;
-  const body = `Dear Hiring Manager,
-
-I wanted to follow up on my application for the ${jobTitle} position at ${companyName}, which I submitted on ${appliedDate}.
-
-I remain very enthusiastic about this opportunity and believe my background is an excellent match for this role. I'd welcome the chance to discuss how I can contribute to your team.
-
-Please let me know if you need any additional information. I look forward to hearing from you.
-
-Best regards,
-${candidateName}
-${candidateEmail}`;
-
-  const mailOptions = {
-    from: `"${candidateName}" <${process.env.EMAIL_USER}>`,
-    to,
-    subject,
-    text: body,
-  };
-
-  const info = await transporter.sendMail(mailOptions);
-  return { messageId: info.messageId };
-}
-
-module.exports = { sendApplicationEmail, sendFollowUpEmail };
+module.exports={configured,draft,sendApplicationEmail,sendFollowUpEmail};

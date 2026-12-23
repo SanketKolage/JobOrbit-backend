@@ -274,22 +274,32 @@ exports.sendEmail = async (req, res) => {
     const file = await Resume.findOne({ _id: application.resumeId?._id, userId: req.user.id }).select("+attachment");
     if (!file?.attachment) return res.status(422).json({ message: "Upload a new resume before sending an email." });
     if (application.appliedAt) return res.status(409).json({ message: "This application was already submitted." });
-    const emailMeta = await aiService.generateApplicationEmail(
-      application.resumeId.parsed,
-      application.jobId,
-      application.coverLetter.content
-    );
-
-    await emailService.sendApplicationEmail({
-      to,
-      subject: emailMeta.subject,
-      intro: emailMeta.intro,
+    const email = {
+      to, subject: "Application for " + application.jobId.title + " at " + application.jobId.company,
+      intro: "Dear Hiring Team, please find my resume attached.",
       coverLetter: application.coverLetter.content,
-      attachment: file.attachment, fileName: file.fileName,
-      candidateName: application.resumeId.parsed.name,
-      candidateEmail: application.resumeId.parsed.email,
-    });
-
+      attachment:file.attachment, fileName:file.fileName,
+      candidateName:application.resumeId.parsed.name,
+      candidateEmail:application.resumeId.parsed.email,
+    };
+    if (req.body.draft === true) {
+      const message = await emailService.draft(email);
+      return res.json({success:true,draft:message.toString("base64")});
+    }
+    if (process.env.PAYMENT_MODE !== "live") return res.status(403).json({message:"In test mode, use Download draft. Recruiter delivery is disabled."});
+    if (!emailService.configured()) return res.status(503).json({message:"Email delivery is unavailable. Download the draft instead."});
+    const claim = await Application.updateOne({_id:application._id,userId:req.user.id,appliedAt:null,emailState:null},
+      {$set:{emailState:"sending"}});
+    if (!claim.matchedCount) return res.status(409).json({message:"Delivery already attempted. Check the previous email status."});
+    try {
+      const receipt = await emailService.sendApplicationEmail(email);
+      application.emailState = "accepted";
+      application.emailReceipt = receipt.messageId;
+    } catch (err) {
+      const rejected = [400,401,402,403,422,429].includes(err.status);
+      await Application.updateOne({_id:application._id},{$set:{emailState:rejected?null:"unconfirmed"}});
+      return res.status(503).json({message:rejected?"Email was rejected. Download the draft instead.":"Delivery unconfirmed. Check with support before resending."});
+    }
     application.status = "applied";
     application.appliedAt = new Date();
     application.appliedVia = "email";
@@ -318,6 +328,8 @@ exports.addFollowUp = async (req, res) => {
 
     // Send follow-up email if email type and recipient
     if (type === "email" && to) {
+      if (process.env.PAYMENT_MODE !== "live") return res.status(403).json({message:"Test mode cannot send follow-ups."});
+      if (!application.appliedAt || application.applicationUrl !== "mailto:" + to) return res.status(400).json({message:"Use the original application recipient."});
       await emailService.sendFollowUpEmail({
         to,
         candidateName: application.resumeId.parsed.name,

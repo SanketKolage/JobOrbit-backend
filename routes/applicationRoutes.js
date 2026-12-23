@@ -29,7 +29,7 @@ router.post("/:id/cover-letter", requirePro, generateCoverLetter);
 router.patch("/:id/cover-letter", updateCoverLetter);
 router.post("/:id/tailoring", requirePro, generateTailoring);
 router.post("/:id/send-email", requirePro, require("../middleware/rateLimit")({limit: 5, windowMs: 3600000}), sendEmail);
-router.post("/:id/follow-up", addFollowUp);
+router.post("/:id/follow-up", require("../middleware/rateLimit")({limit:5,windowMs:3600000}), (req,res,next)=>req.body?.type==="email"?requirePro(req,res,next):next(), addFollowUp);
 router.post("/:id/interview", addInterview);
 router.delete("/:id", deleteApplication);
 
