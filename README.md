@@ -19,9 +19,9 @@ Job Orbit prepares and tracks applications. It does not claim that it submitted 
 
 ## Billing setup
 
-Create monthly Premium (INR 149) and Pro (INR 249) plans in Razorpay, then configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_PLAN_ID_PREMIUM` and `RAZORPAY_PLAN_ID_PRO`, and `RAZORPAY_WEBHOOK_SECRET`. Set `PRO_PLAN_PRICE_PAISE` to the exact advertised price in paise. Configure a webhook at `/api/subscription/webhook` and subscribe to `subscription.activated`, `subscription.charged`, `subscription.authenticated`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`, and `subscription.completed`.
+Create monthly Premium (INR 149) and Pro (INR 249) plans in Razorpay, then configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_PLAN_ID_PREMIUM` and `RAZORPAY_PLAN_ID_PRO`, and `RAZORPAY_WEBHOOK_SECRET`. Set `PREMIUM_PLAN_PRICE_PAISE=14900` and `PRO_PLAN_PRICE_PAISE=24900`. Configure a webhook at `/api/subscription/webhook` and subscribe to `subscription.activated`, `subscription.charged`, `subscription.authenticated`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`, `subscription.completed`, `subscription.expired`, `subscription.paused`, and `subscription.resumed`.
 
-Use Razorpay Test credentials until the checkout and webhook flow has been verified. The backend grants paid access only after a signed subscription.charged webhook and payment verification. Do not put credentials in Git or frontend variables. Use HTTPS and the production client origin when deploying.
+Use Razorpay Test credentials until the checkout and webhook flow has been verified. The backend grants paid access only after a signed subscription.charged webhook and payment verification. For live billing, use a separate webhook secret, live plan IDs and live API key pair with `PAYMENT_MODE=live`. Sandbox access does not transfer. Do not put credentials in Git or frontend variables. Use HTTPS and the production client origin when deploying.
 
 ## Deployment requirements
 

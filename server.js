@@ -92,9 +92,7 @@ if (require.main === module) {
   connectDB().then(() => {
     const server = app.listen(PORT, () => console.log(`Job Orbit API listening on port ${PORT}`));
     if (process.env.ENABLE_JOB_SCHEDULER === "true") require("./services/job/jobAlertScheduler.service").start();
-    if (process.env.ORBIT_CHECK === "sandbox-dec23") {
-      require("./sandboxCheck")().catch(() => console.warn("OrbitQA stopped"));
-    }
+    console.log("Job alert scheduler", process.env.ENABLE_JOB_SCHEDULER === "true" && process.env.RAPIDAPI_KEY ? "enabled" : "disabled");
     const shutdown = () => server.close(() => process.exit(0));
     process.on("SIGTERM", shutdown);
     process.on("SIGINT", shutdown);
