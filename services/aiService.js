@@ -17,6 +17,7 @@ function getGeminiClient() {
 }
 
 function getConfiguredProviders() {
+  if (process.env.ALLOW_PAID_AI !== "true") return process.env.OPENROUTER_API_KEY ? ["openrouter"] : [];
   const configured = {
     openrouter: !!process.env.OPENROUTER_API_KEY,
     openai: !!process.env.OPENAI_API_KEY,
@@ -69,7 +70,7 @@ function isTransientError(error) {
 
 function getProviderModel(provider) {
   const configMap = {
-    openrouter: process.env.OPENROUTER_MODEL || "openai/gpt-4o-mini",
+    openrouter: process.env.ALLOW_PAID_AI === "true" && process.env.OPENROUTER_MODEL || "openrouter/free",
     openai: process.env.OPENAI_MODEL || "gpt-4o-mini",
     claude: process.env.CLAUDE_MODEL || "claude-3-5-sonnet-20241022",
     gemini: process.env.GEMINI_MODEL || "gemini-2.5-flash",
@@ -126,12 +127,13 @@ async function callOpenAICompatible(provider, prompt, { jsonMode = false } = {})
 
   const response = await fetch(endpoint, {
     method: "POST",
+    signal: AbortSignal.timeout(30000),
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
       ...(provider === "openrouter" && {
         "HTTP-Referer": process.env.CLIENT_URL || "http://localhost:5173",
-        "X-Title": "Auto Job Applier",
+        "X-Title": "Job Orbit",
       }),
     },
     body: JSON.stringify(body),
@@ -203,7 +205,7 @@ async function callProvider(prompt, { jsonMode = false } = {}) {
       const reason = getErrorMessage(error);
       const shouldRetry = isQuotaError(error) || isTransientError(error);
 
-      console.warn(`[AI Provider] ${provider} failed: ${reason}`);
+      console.warn(`[AI Provider] ${provider} failed: ${error.status || error.name}`);
 
       if (!shouldRetry) {
         throw error;

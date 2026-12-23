@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const { getConfiguredProviders, isQuotaError } = require('../services/aiService');
 
 test('getConfiguredProviders respects provider order from AI_PROVIDERS', () => {
+  const paid = process.env.ALLOW_PAID_AI;
+  process.env.ALLOW_PAID_AI = "true";
   const originalProviders = process.env.AI_PROVIDERS;
   const originalOpenAI = process.env.OPENAI_API_KEY;
   const originalClaude = process.env.ANTHROPIC_API_KEY;
@@ -19,6 +21,7 @@ test('getConfiguredProviders respects provider order from AI_PROVIDERS', () => {
   try {
     assert.deepEqual(getConfiguredProviders(), ['claude', 'openai', 'openrouter']);
   } finally {
+    if (paid === undefined) delete process.env.ALLOW_PAID_AI; else process.env.ALLOW_PAID_AI = paid;
     if (originalProviders === undefined) delete process.env.AI_PROVIDERS;
     else process.env.AI_PROVIDERS = originalProviders;
 
