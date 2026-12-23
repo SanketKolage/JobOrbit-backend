@@ -3,7 +3,7 @@ const windows = new Map();
 module.exports = function rateLimit({ limit, windowMs, message = "Too many requests. Please try again later." }) {
   return (req, res, next) => {
     const now = Date.now();
-    const key = `${req.baseUrl}${req.path}:${req.ip || req.socket.remoteAddress || "unknown"}`;
+    const key = `${req.baseUrl}${req.route?.path || req.path}:${req.user?.id || req.ip || req.socket.remoteAddress || "unknown"}`;
     let entry = windows.get(key);
     if (!entry || entry.resetAt <= now) {
       entry = { count: 0, resetAt: now + windowMs };

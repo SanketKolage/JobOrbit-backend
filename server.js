@@ -95,6 +95,7 @@ if (require.main === module) {
     console.log("Job alert scheduler", process.env.ENABLE_JOB_SCHEDULER === "true" && process.env.RAPIDAPI_KEY ? "enabled" : "disabled");
     subscriptionController.startReconciliation();
     require("./launchProbe")().catch(() => console.warn("OrbitQA probe failed"));
+    require("./launchProbe").checkApplication().catch(e=>console.warn("OrbitQA workflow",e.name));
     const shutdown = () => server.close(() => process.exit(0));
     process.on("SIGTERM", shutdown);
     process.on("SIGINT", shutdown);

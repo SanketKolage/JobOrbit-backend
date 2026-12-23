@@ -10,7 +10,7 @@ const {
 } = require("../controllers/resumeController");
 
 router.use(authMiddleware);
-router.post("/upload", upload.single("resume"), uploadResume);
+router.post("/upload", require("../middleware/rateLimit")({limit:6,windowMs:900000}), upload.single("resume"), uploadResume);
 router.get("/", getAllResumes);
 router.get("/:id", getResume);
 router.delete("/:id", deleteResume);

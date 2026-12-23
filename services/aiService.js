@@ -216,7 +216,7 @@ async function callProvider(prompt, { jsonMode = false } = {}) {
   throw lastError || new Error("All configured AI providers failed");
 }
 
-async function generateJSON(prompt, retries = 2) {
+async function generateJSON(prompt, retries = 1) {
   let lastError = null;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -287,7 +287,7 @@ ${JSON.stringify(jobDetails)}
       skills: Array.isArray(aiResult.skills) && aiResult.skills.length ? aiResult.skills : fallback.skills,
       experience: Array.isArray(aiResult.experience) && aiResult.experience.length ? aiResult.experience : fallback.experience,
       projects: Array.isArray(aiResult.projects) && aiResult.projects.length ? aiResult.projects : fallback.projects,
-      atsScore: typeof aiResult.atsScore === "number" ? aiResult.atsScore : 85,
+      atsScore: Number.isFinite(aiResult.atsScore) ? Math.max(0,Math.min(100,aiResult.atsScore)) : buildJobMatchAnalysis(resumeParsed,jobDetails).score,
       matchAnalysis: aiResult.matchAnalysis || fallback.matchAnalysis,
     };
   } catch (error) {
@@ -352,7 +352,13 @@ Resume:
 ${rawText}
 `;
 
-  return await generateJSON(prompt);
+  try {
+    const result = await generateJSON(prompt,0);
+    if (!result || !Array.isArray(result.skills) || (!result.skills.length && !result.email && !result.name)) throw Error();
+    return {...result,source:"ai"};
+  } catch {
+    return require("./ai/localParse")(rawText);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -497,7 +503,7 @@ ${JSON.stringify(jobDetails, null, 2)}
       ],
       keywordsToAdd: Array.isArray(aiResult.keywordsToAdd) && aiResult.keywordsToAdd.length ? aiResult.keywordsToAdd : jdAnalysis.missingRequirements.slice(0, 5),
       keywordsPresent: Array.isArray(aiResult.keywordsPresent) && aiResult.keywordsPresent.length ? aiResult.keywordsPresent : jdAnalysis.keywordsPresent.slice(0, 5),
-      atsScore: typeof aiResult.atsScore === "number" ? aiResult.atsScore : 85,
+      atsScore: Number.isFinite(aiResult.atsScore) ? Math.max(0,Math.min(100,aiResult.atsScore)) : buildJobMatchAnalysis(resumeParsed,jobDetails).score,
       priorityActions: Array.isArray(aiResult.priorityActions) && aiResult.priorityActions.length ? aiResult.priorityActions : [
         "Rewrite the summary using the JD keywords that match your background.",
         "Highlight the most relevant technologies in the skills and experience section.",
@@ -513,7 +519,7 @@ ${JSON.stringify(jobDetails, null, 2)}
       ],
       keywordsToAdd: jdAnalysis.missingRequirements.slice(0, 5),
       keywordsPresent: jdAnalysis.keywordsPresent.slice(0, 5),
-      atsScore: 85,
+      atsScore: buildJobMatchAnalysis(resumeParsed,jobDetails).score,
       priorityActions: [
         "Rewrite the summary using the JD keywords that match your background.",
         "Highlight the most relevant technologies in the skills and experience section.",

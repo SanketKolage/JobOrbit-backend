@@ -19,8 +19,7 @@ function buildCoverLetterText(resumeParsed = {}, jobDetails = {}, tone = "Profes
   const company = sanitize(jobDetails.company) || "your company";
   const location = sanitize(jobDetails.location) || "";
   const relevantSkills = pickRelevantSkills(resumeParsed, jobDetails);
-  const experienceYears = Number(resumeParsed.totalYearsExperience || resumeParsed.yearsOfExperience || 0);
-  const summary = sanitize(resumeParsed.summary) || `I bring ${experienceYears || "several"} years of experience in software and product engineering.`;
+  const summary = sanitize(resumeParsed.summary);
   const introTone = {
     Professional: "I am writing to express my interest in the",
     Confident: "I am excited to apply for the",
@@ -30,7 +29,7 @@ function buildCoverLetterText(resumeParsed = {}, jobDetails = {}, tone = "Profes
   };
 
   const first = `${introTone[tone] || introTone.Professional} ${role} role at ${company}${location ? `, based in ${location}` : ""}. ${summary}`;
-  const second = `My background includes work with ${relevantSkills.join(", ") || "core modern software technologies"}, and I have focused on building reliable, user-centered products and solutions that align with business goals. This opportunity stands out because it combines strong technical execution with meaningful product impact.`;
+  const second = relevantSkills.length ? `My skills include ${relevantSkills.join(", ")}. My attached resume provides more detail about my background.` : "I have attached my resume for your review.";
   const third = `I would welcome the opportunity to bring my experience, collaborative working style, and problem-solving approach to ${company}. Thank you for considering my application. I would be glad to discuss how my background can support your team’s goals.`;
 
   return `${first}\n\n${second}\n\n${third}`;

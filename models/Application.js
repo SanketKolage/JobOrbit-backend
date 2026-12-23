@@ -63,6 +63,9 @@ const ApplicationSchema = new mongoose.Schema(
     // AI-optimized resume tailoring notes
     resumeTailoring: {
       suggestions: [String],
+      keywordsPresent: [String],
+      priorityActions: [String],
+      atsScore: Number,
       keywordsToAdd: [String],
       generatedAt: Date,
     },

@@ -121,25 +121,25 @@ exports.uploadResume = async (req, res) => {
     
       return "Junior";
     }
-    // AI parse resume
+    let basic=false;
     try {
       const parsed = await aiService.parseResume(rawText);
 
+      basic = parsed.source === "local";
       resume.parsed = normalizeResume(parsed);
+      if (basic) resume.parsed.seniorityLevel = undefined;
       resume.status = "parsed";
     } catch (err) {
-      console.error("Gemini Parse Error:", err);
+      console.warn("Resume extraction failed");
     
       resume.status = "error";
-      resume.parseError = err.message;
+      resume.parseError = "Unable to extract resume details";
     
       await resume.save();
     
       return res.status(422).json({
         success: false,
-        message: "AI parsing failed",
-        error: err.message,
-        stack: process.env.NODE_ENV !== "production" ? err.stack : undefined,
+        message: "Could not read resume details. Try a text-based PDF or DOCX.",
       });
     }
 
@@ -147,7 +147,7 @@ exports.uploadResume = async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: "Resume uploaded and parsed successfully",
+      message: basic ? "Resume uploaded. Basic extraction was used. Review your skills and contact details." : "Resume uploaded and parsed successfully",
       resume: await Resume.findById(resume._id).select("-rawText"),
     });
   } catch (error) {

@@ -9,7 +9,7 @@ function buildTailoredResume(resumeParsed = {}, job = {}) {
     profileSkills.some((skill) => skill.toLowerCase().includes(keyword.toLowerCase()) || keyword.toLowerCase().includes(skill.toLowerCase()))
   );
 
-  const summary = resumeParsed.summary || `Experienced ${resumeParsed.currentRole || resumeParsed.seniorityLevel || "technology professional"} with ${resumeParsed.totalYearsExperience || 0} years of experience in ${relevantSkills.slice(0, 4).join(", ") || "software development"}.`;
+  const summary = resumeParsed.summary || (relevantSkills.length ? "Relevant skills include " + relevantSkills.slice(0,4).join(", ") + "." : "");
 
   const experience = (resumeParsed.experience || []).map((exp) => ({
     company: exp.company || "",
