@@ -246,10 +246,6 @@ exports.webhook = async (req, res) => {
     if (["payment_link.paid","payment_link.cancelled","payment_link.expired"].includes(event.event)) {
       const linkId=event.payload?.payment_link?.entity?.id;
       if (typeof linkId!=="string" || !/^plink_[a-zA-Z0-9]+$/.test(linkId)) return res.status(400).json({received:false});
-      if(event.event==="payment_link.cancelled" && process.env.ORBIT_CHECK==="links-23dec-1"){
-        const qa=await require("mongoose").connection.collection("joborbit_qa").findOne({linkId});
-        if(qa && String(qa._id).startsWith("links-23dec-1-")) console.log("OrbitBilling verified signed cancellation",qa._id);
-      }
       const account=await User.findOne({"subscription.linkId":linkId,"subscription.mode":mode()});
       if (account) {
         const current=await prepaid.sync(account,razorpayConfig());

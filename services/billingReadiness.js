@@ -29,6 +29,18 @@ module.exports=async function audit(){
    if(!Array.isArray(list))return log("hook list unavailable");
    const ours=list.filter(x=>x.url===endpoint);
    log("matching hooks",ours.length,"near matches",list.filter(x=>x.url?.startsWith("https://joborbit-backend-1yz3.onrender.com/")).length);
+   if (ours.length===1 && env.ORBIT_CHECK?.startsWith("alerts:")) {
+     const existing=ours[0], recipient=env.ORBIT_CHECK.slice(7);
+     if (existing.active===true && (existing.alert_email===null || existing.alert_email==="") && existing.secret_exists!==false &&
+         /^[a-zA-Z0-9_]+$/.test(existing.id) && Array.isArray(existing.events) &&
+         expected.every(e=>existing.events.includes(e)) && /^[a-zA-Z0-9._+-]+@gmail[.]com$/.test(recipient)){
+       const {data:updated}=await api.put("webhooks/"+existing.id,{
+         url:endpoint,events:existing.events,alert_email:recipient,active:true,secret:hook
+       });
+       log("failure alerts updated",updated.alert_email===recipient,updated.active===true,updated.url===endpoint);
+       ours[0]=updated;
+     } else log("alert check",typeof existing.alert_email,existing.alert_email===null,Array.isArray(existing.events),existing.secret_exists===true);
+   }
    for(const item of ours){
      const events=Array.isArray(item.events)?item.events:Object.keys(item.events||{}).filter(k=>item.events[k]);
      log("hook active",item.active??item.is_active??item.status??"unspecified","missing",expected.filter(x=>!events.includes(x)).join(",")||"none","alertEmail",Boolean(item.alert_email));

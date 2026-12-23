@@ -52,3 +52,31 @@ for (const [plan, amount] of [["premium",14900],["pro",24900]]) {
     assert.equal((await send("sandbox_event")).ignored,true);
   });
 }
+
+test("Live checkout discards sandbox access, rejects overlapping requests and does not trust browser pricing",async t=>{
+  Object.assign(process.env,{PAYMENT_MODE:"live",RAZORPAY_KEY_ID:"rzp_live_mock",RAZORPAY_KEY_SECRET:"fixture",RAZORPAY_WEBHOOK_SECRET:"fixture2",RAZORPAY_PLAN_ID_PRO:"plan_pro",PRO_PLAN_PRICE_PAISE:"24900",CLIENT_URL:"https://example.invalid"});
+  const sample=new User({subscription:{mode:"test",status:"active",plan:"pro",providerSubscriptionId:"sub_sandbox",paidThrough:new Date(Date.now()+3600000)}});
+  const req={user:{id:sample.id},body:{months:2,plan:"pro",acceptedTerms:true,policyVersion:billing.POLICY_VERSION,amount:1}};
+  const res=()=>({status(code){this.code=code;return this},json(data){return {...data,code:this.code??200}}});
+  t.mock.method(User,"findById",async()=>sample);
+  let claimed=false;
+  t.mock.method(User,"findOneAndUpdate",async(filter,update)=>{
+    if(claimed)return null;
+    assert.deepEqual(filter["subscription.mode"].$in,[null,"test"]);
+    assert.equal(update.$set["subscription.paidThrough"],null);
+    assert.equal(update.$set["subscription.mode"],"live");
+    claimed=true;
+    return sample;
+  });
+  t.mock.method(User,"updateOne",async()=>({matchedCount:1}));
+  const calls=t.mock.method(axios,"post",async(url,body)=>{
+    assert.equal(url,"https://api.razorpay.com/v1/payment_links");
+    assert.equal(body.amount,49800);
+    assert.equal(body.accept_partial,false);
+    assert.equal(body.callback_url,"https://example.invalid/?orbit_return=1");
+    return {data:{...body,id:"plink_demo",short_url:"https://rzp.io/example",status:"created"}};
+  });
+  const result=await Promise.all([billing.createCheckout(req,res()),billing.createCheckout(req,res())]);
+  assert.deepEqual(result.map(r=>r.code).sort(),[201,409]);
+  assert.equal(calls.mock.callCount(),1);
+});
