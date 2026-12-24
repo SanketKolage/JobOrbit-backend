@@ -53,18 +53,34 @@ for (const [plan, amount] of [["premium",14900],["pro",24900]]) {
   });
 }
 
-test("Live checkout discards sandbox access, rejects overlapping requests and does not trust browser pricing",async t=>{
-  Object.assign(process.env,{PAYMENT_MODE:"live",RAZORPAY_KEY_ID:"rzp_live_mock",RAZORPAY_KEY_SECRET:"fixture",RAZORPAY_WEBHOOK_SECRET:"fixture2",RAZORPAY_PLAN_ID_PRO:"plan_pro",PRO_PLAN_PRICE_PAISE:"24900",CLIENT_URL:"https://example.invalid"});
-  const sample=new User({subscription:{mode:"test",status:"active",plan:"pro",providerSubscriptionId:"sub_sandbox",paidThrough:new Date(Date.now()+3600000)}});
+test("Live checkout blocks all durations and both plans before any provider or account access",async t=>{
+  Object.assign(process.env,{PAYMENT_MODE:"live",RAZORPAY_KEY_ID:"rzp_live_mock",RAZORPAY_KEY_SECRET:"fixture",RAZORPAY_WEBHOOK_SECRET:"fixture2",RAZORPAY_PLAN_ID_PRO:"plan_pro",PRO_PLAN_PRICE_PAISE:"24900",RAZORPAY_PLAN_ID_PREMIUM:"plan_premium",PREMIUM_PLAN_PRICE_PAISE:"14900"});
+  const res={status(code){this.code=code;return this},json(data){return data}};
+  const plans=billing.getPlans({},res).plans;
+  assert.equal(plans.length,3);
+  assert.ok(plans.every(p=>!p.checkoutAvailable));
+  const reads=t.mock.method(User,"findById",async()=>null);
+  const posts=t.mock.method(axios,"post",async()=>null);
+  for(const plan of ["premium","pro"]) for(const months of [0,1,2]){
+    res.code=0;
+    await billing.createCheckout({user:{id:"mock"},body:{plan,months,acceptedTerms:true,policyVersion:billing.POLICY_VERSION}},res);
+    assert.equal(res.code,403);
+  }
+  assert.equal(reads.mock.callCount()+posts.mock.callCount(),0);
+});
+
+test("Sandbox checkout rejects overlapping requests and does not trust browser pricing",async t=>{
+  Object.assign(process.env,{NODE_ENV:"test",PAYMENT_MODE:"test",RAZORPAY_KEY_ID:"rzp_test_mock",RAZORPAY_KEY_SECRET:"fixture",RAZORPAY_WEBHOOK_SECRET:"fixture2",RAZORPAY_PLAN_ID_PRO:"plan_pro",PRO_PLAN_PRICE_PAISE:"24900",CLIENT_URL:"https://example.invalid"});
+  const sample=new User({subscription:{mode:"test",status:"inactive",plan:"free"}});
   const req={user:{id:sample.id},body:{months:2,plan:"pro",acceptedTerms:true,policyVersion:billing.POLICY_VERSION,amount:1}};
   const res=()=>({status(code){this.code=code;return this},json(data){return {...data,code:this.code??200}}});
   t.mock.method(User,"findById",async()=>sample);
   let claimed=false;
   t.mock.method(User,"findOneAndUpdate",async(filter,update)=>{
     if(claimed)return null;
-    assert.deepEqual(filter["subscription.mode"].$in,[null,"test"]);
+    assert.ok(filter["subscription.status"].$in.includes("inactive"));
     assert.equal(update.$set["subscription.paidThrough"],null);
-    assert.equal(update.$set["subscription.mode"],"live");
+    assert.equal(update.$set["subscription.mode"],"test");
     claimed=true;
     return sample;
   });

@@ -52,6 +52,9 @@ function ready() {
   catch { return false; }
 }
 
+// No merchant approval for Job Orbit. Keep checkout confined to automated tests.
+const sandboxOnly = () => process.env.NODE_ENV === "test" && mode() === "test";
+
 exports.getPlans = (_req, res) => {
   const plans = [{ id: "free", name: "Free", price: 0, currency: "INR", interval: "month" }];
   for (const id of Object.keys(CONFIG)) {
@@ -59,7 +62,7 @@ exports.getPlans = (_req, res) => {
     const pricePaise = Number(process.env[CONFIG[id].priceEnv]);
     if (Number.isSafeInteger(pricePaise) && pricePaise > 0) {
       plans.push({ id, name: process.env[`${id.toUpperCase()}_PLAN_NAME`] || CONFIG[id].name,
-        price: pricePaise / 100, currency: "INR", interval: "month", checkoutAvailable: Boolean(details) && ready() });
+        price: pricePaise / 100, currency: "INR", interval: "month", checkoutAvailable: sandboxOnly() && Boolean(details) && ready() });
     }
   }
   return res.json({ success: true, policyVersion: POLICY_VERSION, maxMonthlyCharges:cycles(), mode: process.env.PAYMENT_MODE || "test", plans });
@@ -72,10 +75,12 @@ exports.getSubscription = async (req, res) => {
     catch { return res.status(503).json({message:"Payment confirmation is delayed. Refresh status before paying again."}); }
   }
   if (!user) return res.status(404).json({ success: false, message: "User not found" });
+  user.subscription.linkUrl = undefined;
   return res.json({ success: true, subscription: user.subscription.mode === mode() ? user.subscription : {plan:"free",status:"inactive"} });
 };
 
 exports.createCheckout = async (req, res) => {
+  if (!sandboxOnly()) return res.status(403).json({ success: false, message: "New purchases are paused. You can continue using the free plan." });
   let claimAt;
   try {
     const planId = req.body?.plan;

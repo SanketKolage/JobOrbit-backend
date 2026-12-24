@@ -94,13 +94,9 @@ if (require.main === module) {
     if (process.env.ENABLE_JOB_SCHEDULER === "true") require("./services/job/jobAlertScheduler.service").start();
     console.log("Job alert scheduler", process.env.ENABLE_JOB_SCHEDULER === "true" && process.env.RAPIDAPI_KEY ? "enabled" : "disabled");
     subscriptionController.startReconciliation();
-    const audit=()=>require("./services/billingReadiness")().catch(()=>console.warn("OrbitBilling check unavailable"));
-    audit();
-    if (process.env.PAYMENT_MODE==="live") {
-      const alerts=require("./services/billingAlerts");
-      console.log("OrbitBilling owner alerts enabled",alerts.enabled());
-      if (alerts.enabled()) void alerts.notify("confirmation");
-      setInterval(audit,60*60*1000).unref();
+    console.log("Job Orbit purchases paused");
+    if (process.env.PAYMENT_MODE === "live") {
+      require("./services/legacyBillingAudit")().catch(() => console.warn("Legacy billing inventory unavailable"));
     }
     require("./services/checkMail")().catch(() => console.warn("Mail test unavailable"));
     const shutdown = () => server.close(() => process.exit(0));
